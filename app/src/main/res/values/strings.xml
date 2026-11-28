@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Salesly</string>
+    <string name="network_error">Não foi possível conectar ao Salesly.</string>
+    <string name="retry">Tentar novamente</string>
+</resources>

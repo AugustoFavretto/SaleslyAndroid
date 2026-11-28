@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "411035634432",
+    "project_id": "salesly-80b93",
+    "storage_bucket": "salesly-80b93.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:411035634432:android:b17656ef4efb21f56781e5",
+        "android_client_info": {
+          "package_name": "com.br.salesly"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCPXvvS6jeKXqLVScI4UdFwW0my1nb6_D4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

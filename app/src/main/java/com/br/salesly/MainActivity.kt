@@ -1,0 +1,989 @@
+package com.br.salesly
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import org.json.JSONObject
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.firebase.messaging.FirebaseMessaging
+import com.br.salesly.onboarding.SignupDraft
+import com.br.salesly.onboarding.SaleslyNativeFlow
+import com.br.salesly.signup.TrialSession
+import com.br.salesly.push.PushInstallation
+import com.br.salesly.push.OverdueTaskOpen
+import com.br.salesly.push.OverdueTaskPayload
+import com.br.salesly.tasks.bridge.NativeTaskRequest
+import com.br.salesly.tasks.bridge.TaskRequestDeduplicator
+import com.br.salesly.tasks.session.NativeTaskSession
+import com.br.salesly.tasks.session.WebSessionSnapshot
+import com.br.salesly.tasks.data.TaskRepository
+import com.br.salesly.tasks.data.TaskHttpException
+import com.br.salesly.tasks.presentation.TasksViewModel
+import com.br.salesly.tasks.presentation.NativeTasksScreen
+import com.br.salesly.tasks.presentation.WebTasksNavigation
+import java.util.UUID
+import kotlin.math.max
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+    private lateinit var loading: View
+    private lateinit var error: View
+    private var mainFrameFailed = false
+    private var activePopup: WebView? = null
+    private lateinit var nativeFlow: ComposeView
+    private lateinit var webNavigation: ComposeView
+    private lateinit var resumeSignup: Button
+    private lateinit var draft: SignupDraft
+    private val flowPrefs by lazy { getSharedPreferences("native_flow", MODE_PRIVATE) }
+    private var nativeScreen by mutableStateOf("loading")
+    private var entryResolved = false
+    private var pendingSession: TrialSession? = null
+    private var pushRegistrationRequested = false
+    private val taskSession by lazy { NativeTaskSession(this) }
+    private val taskRepository by lazy { TaskRepository(taskSession,
+        onRefresh = { previous, updated -> runOnUiThread { synchronizeWebTokens(previous, updated) } },
+        onSessionRejected = { runOnUiThread {
+            val fallback = webView.url?.let(Uri::parse)?.path?.takeIf { it.startsWith("/app/tasks") }
+            clearNativeTaskSession()
+            if (fallback != null) webView.loadUrl("https://salesly.com.br$fallback?web=1")
+        } }) }
+    private val taskRequests = TaskRequestDeduplicator()
+    private var taskViewModel: TasksViewModel? = null
+    private var nativeSessionReady = false
+    private var webUserMatches = false
+    private var identityCheck = 0
+    private var pendingTaskDeepLink: String? = null
+    private val overdueTaskOpen = OverdueTaskOpen()
+    private val overduePrefs by lazy { getSharedPreferences("pending_overdue_task", MODE_PRIVATE) }
+    private var importGeneration = 0
+    private var importingWebSession = false
+    private var webSessionSyncPending = false
+    private var pendingNativeRequest: Pair<NativeTaskRequest, Long>? = null
+    private var webNavigationPath by mutableStateOf("")
+    private var webMoreOpen by mutableStateOf(false)
+    private var webReturnToTasksIndex: Int? = null
+    private var nativeTasksReturnToWeb = false
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) registerForPush()
+    }
+
+    private val startUrl = "https://salesly.com.br/mobile"
+    private val loginUrl = "https://salesly.com.br/login"
+    private val host = "salesly.com.br"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContentView(R.layout.activity_main)
+        pendingTaskDeepLink = taskDeepLink(intent?.data)
+        overduePrefs.getString("task_id", null)?.let(overdueTaskOpen::receive)
+        receiveOverdueTap(intent)
+
+        val root = findViewById<FrameLayout>(R.id.root)
+        root.setBackgroundColor(android.graphics.Color.WHITE)
+        window.statusBarColor = android.graphics.Color.WHITE
+        window.navigationBarColor = android.graphics.Color.WHITE
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+        webView = findViewById(R.id.web_view)
+        loading = findViewById(R.id.loading)
+        error = findViewById(R.id.network_error)
+        nativeFlow = findViewById(R.id.native_flow)
+        webNavigation = findViewById(R.id.web_navigation)
+        resumeSignup = findViewById(R.id.resume_signup)
+        draft = SignupDraft(this)
+        // A completed onboarding does not need to wait for /mobile's JavaScript
+        // session check. The WebView stays attached and can route to /login itself.
+        if (flowPrefs.getBoolean("onboarding_completed", false) &&
+            !flowPrefs.getBoolean("signup_pending", false)) {
+            entryResolved = true
+            nativeScreen = "web"
+        }
+        updateNativeVisibility()
+        nativeFlow.setContent {
+            if (nativeScreen == "onboarding" || nativeScreen == "signup") {
+                SaleslyNativeFlow(draft, nativeScreen == "signup",
+                    onWeb = {
+                        flowPrefs.edit().putBoolean("onboarding_completed", true).apply()
+                        openWebLogin()
+                    },
+                    onStartSignup = {
+                        flowPrefs.edit().putBoolean("onboarding_completed", true).putBoolean("signup_pending", true).apply()
+                        nativeScreen = "signup"
+                        updateNativeVisibility()
+                    },
+                    onExitSignup = {
+                        draft.password = ""
+                        nativeScreen = "web"
+                        updateNativeVisibility()
+                    },
+                    onLogin = {
+                        draft.clear()
+                        flowPrefs.edit().putBoolean("signup_pending", false)
+                            .putBoolean("onboarding_completed", true).apply()
+                        openWebLogin()
+                    },
+                    onSuccess = { session ->
+                        flowPrefs.edit().putBoolean("signup_pending", false).putBoolean("onboarding_completed", true).apply()
+                        installSession(session)
+                    }
+                )
+            } else if (nativeScreen == "tasks") {
+                taskViewModel?.let { vm ->
+                    val user = taskSession.read()?.first
+                    NativeTasksScreen(vm,
+                    userName = user?.optString("name").orEmpty().ifBlank { "Salesly" },
+                    companyName = user?.optString("company")?.takeIf { it.isNotBlank() && it != "null" } ?: "Minhas tarefas",
+                    role = user?.optString("role").orEmpty(),
+                    consultantId = user?.optString("consultantId").orEmpty(),
+                    onWeb = { path ->
+                        webReturnToTasksIndex = webView.copyBackForwardList().currentIndex
+                        nativeScreen = "web"
+                        updateNativeVisibility()
+                        webView.loadUrl("https://salesly.com.br$path")
+                    },
+                    onExternal = { url -> routeNavigation(Uri.parse(url)) },
+                    onLogout = ::logoutFromNativeTasks)
+                }
+            }
+        }
+        webNavigation.setContent {
+            val user = taskSession.read()?.first
+            WebTasksNavigation(
+                path = webNavigationPath,
+                role = user?.optString("role").orEmpty(),
+                consultantId = user?.optString("consultantId").orEmpty(),
+                userName = user?.optString("name").orEmpty(),
+                moreOpen = webMoreOpen,
+                onTasks = { openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null)) },
+                onScheduled = { webView.loadUrl("https://salesly.com.br/app/scheduled-messages") },
+                onMore = { webMoreOpen = true },
+                onDismissMore = { webMoreOpen = false },
+                onNavigate = { path ->
+                    webMoreOpen = false
+                    if (path == "/app/tasks") openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null))
+                    else webView.loadUrl("https://salesly.com.br$path")
+                },
+                onLogout = { webMoreOpen = false; logoutFromNativeTasks() }
+            )
+        }
+        webNavigation.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateWebViewBottomMargin() }
+        resumeSignup.setOnClickListener { nativeScreen = "signup"; updateNativeVisibility() }
+        findViewById<Button>(R.id.retry_button).setOnClickListener { loadEntry() }
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(safe.left, safe.top, safe.right, max(safe.bottom, keyboard.bottom))
+            insets
+        }
+
+        configureWebView()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (nativeScreen == "signup") {
+                    draft.password = ""
+                    if (draft.step > 0) { draft.step--; draft.save() }
+                    else { nativeScreen = "web"; updateNativeVisibility() }
+                    return
+                }
+                if (nativeScreen == "onboarding") { finish(); return }
+                if (nativeScreen == "tasks") {
+                    val vm = taskViewModel
+                    if (vm?.state?.value?.selected != null) vm.openList()
+                    else closeNativeTasks()
+                    return
+                }
+                webReturnToTasksIndex?.let { entryIndex ->
+                    val history = webView.copyBackForwardList()
+                    val previous = if (history.currentIndex > 0)
+                        history.getItemAtIndex(history.currentIndex - 1)?.url?.let(Uri::parse)
+                    else null
+                    if (history.currentIndex > entryIndex + 1 && isWebAreaOutsideTasks(previous)) {
+                        webView.goBack()
+                    } else {
+                        webReturnToTasksIndex = null
+                        if (!openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null), returnToWeb = false))
+                            if (hasUsefulBackEntry()) webView.goBack() else finish()
+                    }
+                    return
+                }
+                val current = webView.url?.let(Uri::parse)
+                if (isExitPage(current) || !hasUsefulBackEntry()) {
+                    finish()
+                } else {
+                    webView.goBack()
+                }
+            }
+        })
+
+        // A ViewModel survives configuration changes, but not process death.
+        val marker = ViewModelProvider(this)[RecreationMarker::class.java]
+        val configurationRecreation = marker.initialized
+        marker.initialized = true
+        if (configurationRecreation && savedInstanceState != null &&
+            webView.restoreState(savedInstanceState) != null
+        ) {
+            showContent()
+            webView.url?.let { resolveEntry(it) }
+        } else {
+            loadEntry()
+        }
+    }
+
+    private fun configureWebView() {
+        WebHttpLogging.install(webView)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "saleslyTasks", setOf("https://salesly.com.br")) {
+                    _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame || sourceOrigin.toString() != "https://salesly.com.br") return@addWebMessageListener
+                val request = NativeTaskRequest.parse(message.data ?: return@addWebMessageListener) ?: return@addWebMessageListener
+                val receivedAt = SystemClock.elapsedRealtime()
+                runOnUiThread { handleNativeTaskRequest(request, receivedAt) }
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "saleslySession", setOf("https://salesly.com.br")) {
+                    _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame || sourceOrigin.toString() != "https://salesly.com.br") return@addWebMessageListener
+                val command = runCatching { JSONObject(message.data ?: "").optString("action") }.getOrNull()
+                val version = runCatching { JSONObject(message.data ?: "").optInt("version") }.getOrNull()
+                if (version != 1) return@addWebMessageListener
+                runOnUiThread {
+                    when (command) {
+                        "sync" -> importWebSession(force = true)
+                        "logout" -> clearNativeTaskSession()
+                    }
+                }
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "saleslyPush", setOf("https://salesly.com.br")) {
+                    _, message, sourceOrigin, isMainFrame, _ ->
+                if (isMainFrame && sourceOrigin.toString() == "https://salesly.com.br" &&
+                    message.data == "register") {
+                    requestPushRegistration()
+                }
+            }
+        }
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+        }
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                return routeNavigation(request.url)
+            }
+
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                return routeNavigation(Uri.parse(url))
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                mainFrameFailed = false
+                loading.visibility = if (nativeScreen == "web" || nativeScreen == "loading") View.VISIBLE else View.GONE
+                error.visibility = View.GONE
+                if (!entryResolved && Uri.parse(url).path == "/login" && isInternal(Uri.parse(url))) {
+                    finishEntryResolution(false)
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                checkWebIdentity(url)
+                if (Uri.parse(url).path?.startsWith("/app/") == true) importWebSession()
+                // React Router changes /mobile to /login or /app without a new page load.
+                if (!entryResolved && isInternal(Uri.parse(url))) {
+                    when {
+                        Uri.parse(url).path == "/login" -> finishEntryResolution(false)
+                        Uri.parse(url).path?.startsWith("/app/") == true -> finishEntryResolution(true)
+                    }
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (!mainFrameFailed) showContent()
+                if (!isInternal(Uri.parse(url))) return
+                checkWebIdentity(url)
+                if (Uri.parse(url).path == "/mobile" || Uri.parse(url).path?.startsWith("/app/") == true)
+                    importWebSession()
+                pendingSession?.let { session ->
+                    val script = "(function(){if(location.origin==='https://salesly.com.br'){localStorage.setItem('salesly:tokens',${JSONObject.quote(session.tokens.toString())});localStorage.setItem('salesly:user',${JSONObject.quote(session.user.toString())});return true;}return false;})()"
+                    view.evaluateJavascript(script) { result ->
+                        if (result == "true") {
+                            pendingSession = null
+                            entryResolved = true
+                            nativeScreen = "web"
+                            updateNativeVisibility()
+                            view.loadUrl(startUrl)
+                        } else {
+                            showNetworkError()
+                        }
+                    }
+                    return
+                }
+                if (!entryResolved) resolveEntry(url)
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                webError: WebResourceError
+            ) {
+                if (request.isForMainFrame) showNetworkError()
+            }
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message
+            ): Boolean {
+                closePopup()
+                val popup = WebView(this@MainActivity)
+                activePopup = popup
+                popup.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): Boolean {
+                        handlePopupUrl(request.url)
+                        return true
+                    }
+
+                    @Suppress("DEPRECATION")
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        handlePopupUrl(Uri.parse(url))
+                        return true
+                    }
+
+                    override fun onPageStarted(
+                        view: WebView,
+                        url: String,
+                        favicon: android.graphics.Bitmap?
+                    ) {
+                        // Some WebView versions deliver a popup URL only here.
+                        handlePopupUrl(Uri.parse(url))
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+    }
+
+    private fun checkWebIdentity(url: String, onChecked: (() -> Unit)? = null) {
+        webUserMatches = false
+        val check = ++identityCheck
+        val uri = Uri.parse(url)
+        if (!isInternal(uri)) { webUserMatches = false; return }
+        if ((uri.path == "/login" || uri.path == "/logout") && pendingSession == null) {
+            clearNativeTaskSession()
+            return
+        }
+        if (!nativeSessionReady) { onChecked?.invoke(); return }
+        // Compare public identity fields only. No credential crosses the bridge.
+        val user = taskSession.read()?.first
+        val expectedId = JSONObject.quote(user?.optString("id").orEmpty())
+        val expectedRole = JSONObject.quote(user?.optString("role").orEmpty())
+        val expectedTenant = JSONObject.quote(user?.optString("tenantId")?.takeUnless { it == "null" }.orEmpty())
+        val expectedConsultant = JSONObject.quote(user?.optString("consultantId").orEmpty())
+        val script = "(function(){try{var u=JSON.parse(localStorage.getItem('salesly:user')||'null');return !!u&&u.id===$expectedId&&u.role===$expectedRole&&(u.tenantId||'')===$expectedTenant&&u.consultantId===$expectedConsultant}catch(e){return false}})()"
+        webView.evaluateJavascript(script) { result ->
+            if (check != identityCheck) return@evaluateJavascript
+            webUserMatches = result == "true" && nativeSessionReady
+            if (nativeSessionReady && result != "true") {
+                clearNativeTaskSession()
+                if (uri.path?.startsWith("/app/") == true) importWebSession()
+            }
+            if (!webUserMatches && nativeScreen == "tasks") {
+                nativeScreen = "web"; updateNativeVisibility()
+            }
+            if (!webUserMatches) { taskViewModel = null; taskRequests.clear() }
+            if (webUserMatches) signalNativeSessionReady()
+            updateWebNavigation()
+            if (webUserMatches) openPendingOverdueTask()
+            onChecked?.invoke()
+        }
+    }
+
+    private fun handleNativeTaskRequest(request: NativeTaskRequest, receivedAt: Long) {
+        val deadline = receivedAt + 1200L
+        if (nativeScreen != "web" || webView.url?.let { isInternal(Uri.parse(it)) } != true || !taskRequests.accept(request)) return
+        if (!nativeSessionReady || !webUserMatches) {
+            pendingNativeRequest = request to deadline
+            importWebSession()
+            return
+        }
+        checkWebIdentity(webView.url ?: return) {
+            if (webUserMatches && nativeScreen == "web" && SystemClock.elapsedRealtime() < deadline)
+                openNativeTaskAndAck(request)
+        }
+    }
+
+    private fun openNativeTaskAndAck(request: NativeTaskRequest) {
+        if (!openNativeTask(request)) return
+        webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('salesly:native-tasks-ack', { detail: { requestId: ${JSONObject.quote(request.requestId)} } }));",
+            null
+        )
+    }
+
+    private fun openNativeTask(request: NativeTaskRequest, returnToWeb: Boolean = hasWebContextForTasks()): Boolean {
+        val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
+        val vm = taskViewModel ?: TasksViewModel(taskRepository, consultantId).also { taskViewModel = it }
+        nativeTasksReturnToWeb = returnToWeb
+        nativeScreen = "tasks"
+        updateNativeVisibility()
+        if (request.taskId == null) vm.openList() else vm.openDetail(request.taskId)
+        return true
+    }
+
+    private fun importWebSession(force: Boolean = false) {
+        if (importingWebSession) { if (force) webSessionSyncPending = true; return }
+        if (nativeSessionReady && webUserMatches && !force) return
+        if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
+        importingWebSession = true
+        val generation = ++importGeneration
+        val script = "(function(){try{if(location.origin!=='https://salesly.com.br')return null;var u=JSON.parse(localStorage.getItem('salesly:user')||'null');var t=JSON.parse(localStorage.getItem('salesly:tokens')||'null');return u&&t?JSON.stringify({user:u,tokens:t}):null}catch(e){return null}})()"
+        webView.evaluateJavascript(script) { result ->
+            val snapshot = WebSessionSnapshot.fromJavascriptResult(result)
+            if (generation != importGeneration) return@evaluateJavascript
+            if (snapshot == null) { clearNativeTaskSession(); return@evaluateJavascript }
+            val previousUser = taskSession.read()?.first
+            if (previousUser != null && !snapshot.matches(previousUser)) {
+                taskViewModel = null
+                taskRequests.clear()
+                pendingNativeRequest = null
+                if (nativeScreen == "tasks") { nativeScreen = "web"; updateNativeVisibility() }
+            }
+            if (runCatching { taskSession.save(snapshot.user, snapshot.tokens) }.isFailure) {
+                finishWebSessionImport(generation)
+                return@evaluateJavascript
+            }
+            nativeSessionReady = false
+            Thread {
+                val userResult = runCatching { taskRepository.currentUser() }
+                runOnUiThread {
+                    if (generation != importGeneration) { finishWebSessionImport(generation); return@runOnUiThread }
+                    val serverUser = userResult.getOrNull()
+                    val persisted = taskSession.read()
+                    if (serverUser == null || !snapshot.matches(serverUser) || persisted == null) {
+                        val failure = userResult.exceptionOrNull()
+                        if (serverUser != null || failure is TaskHttpException && failure.status in setOf(401, 403))
+                            taskSession.clear()
+                        nativeSessionReady = false
+                        webUserMatches = false
+                        finishWebSessionImport(generation)
+                        return@runOnUiThread
+                    }
+                    val expectedRefresh = JSONObject.quote(persisted.second.optString("refreshToken"))
+                    val expectedId = JSONObject.quote(serverUser.optString("id"))
+                    val expectedRole = JSONObject.quote(serverUser.optString("role"))
+                    val expectedTenant = JSONObject.quote(serverUser.optString("tenantId").takeUnless { it == "null" }.orEmpty())
+                    val expectedConsultant = JSONObject.quote(serverUser.optString("consultantId"))
+                    val verify = "(function(){try{if(location.origin!=='https://salesly.com.br')return false;var u=JSON.parse(localStorage.getItem('salesly:user')||'null');var t=JSON.parse(localStorage.getItem('salesly:tokens')||'null');return !!u&&!!t&&u.id===$expectedId&&u.role===$expectedRole&&(u.tenantId||'')===$expectedTenant&&u.consultantId===$expectedConsultant&&t.refreshToken===$expectedRefresh}catch(e){return false}})()"
+                    webView.evaluateJavascript(verify) { matches ->
+                        if (generation != importGeneration) { finishWebSessionImport(generation); return@evaluateJavascript }
+                        nativeSessionReady = matches == "true"
+                        webUserMatches = nativeSessionReady
+                        if (nativeSessionReady) {
+                            signalNativeSessionReady()
+                            updateWebNavigation()
+                            openPendingOverdueTask()
+                            val pending = pendingNativeRequest
+                            pendingNativeRequest = null
+                            if (pending != null && nativeScreen == "web" &&
+                                webView.url?.let {
+                                    val uri = Uri.parse(it)
+                                    uri.getQueryParameter("web") != "1" &&
+                                        uri.path == if (pending.first.taskId == null) "/app/tasks" else "/app/tasks/${pending.first.taskId}"
+                                } == true
+                            ) {
+                                if (SystemClock.elapsedRealtime() < pending.second)
+                                    openNativeTaskAndAck(pending.first)
+                                // The page has already fallen back. Open the verified native
+                                // entry without sending an ACK after the protocol deadline.
+                                else openNativeTask(pending.first)
+                            }
+                        } else {
+                            taskSession.clear()
+                            taskViewModel = null
+                        }
+                        finishWebSessionImport(generation)
+                    }
+                }
+            }.start()
+        }
+    }
+
+    private fun finishWebSessionImport(generation: Int) {
+        if (generation != importGeneration) return
+        importingWebSession = false
+        if (webSessionSyncPending) {
+            webSessionSyncPending = false
+            importWebSession(force = true)
+        }
+    }
+
+    private fun signalNativeSessionReady() {
+        if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
+        webView.evaluateJavascript("window.__saleslyNativeTasksReady=true;window.dispatchEvent(new Event('salesly:native-session-ready'));", null)
+    }
+
+    private fun synchronizeWebTokens(previousRefreshToken: String, updatedTokens: JSONObject) {
+        if (webView.url?.let { isInternal(Uri.parse(it)) } != true || previousRefreshToken.isBlank()) return
+        val previous = JSONObject.quote(previousRefreshToken)
+        val updated = JSONObject.quote(updatedTokens.toString())
+        webView.evaluateJavascript("(function(){try{if(location.origin!=='https://salesly.com.br')return;var t=JSON.parse(localStorage.getItem('salesly:tokens')||'null');if(t&&t.refreshToken===$previous)localStorage.setItem('salesly:tokens',$updated)}catch(e){}})()", null)
+    }
+
+    private fun clearNativeTaskSession() {
+        importGeneration++
+        importingWebSession = false
+        webSessionSyncPending = false
+        pendingNativeRequest = null
+        taskSession.clear()
+        nativeSessionReady = false
+        webUserMatches = false
+        taskViewModel = null
+        taskRequests.clear()
+        webReturnToTasksIndex = null
+        nativeTasksReturnToWeb = false
+        if (nativeScreen == "tasks") { nativeScreen = "web"; updateNativeVisibility() }
+        if (webView.url?.let { isInternal(Uri.parse(it)) } == true)
+            webView.evaluateJavascript("window.__saleslyNativeTasksReady=false;", null)
+        updateWebNavigation()
+    }
+
+    private fun closeNativeTasks() {
+        if (!nativeTasksReturnToWeb) { finish(); return }
+        nativeTasksReturnToWeb = false
+        nativeScreen = "web"
+        updateNativeVisibility()
+        val uri = webView.url?.let(Uri::parse)
+        if (uri?.path?.startsWith("/app/tasks") == true && uri.getQueryParameter("web") != "1") {
+            val history = webView.copyBackForwardList()
+            val target = (history.currentIndex - 1 downTo 0).firstOrNull { index ->
+                val previous = history.getItemAtIndex(index)?.url?.let(Uri::parse)
+                isWebAreaOutsideTasks(previous)
+            }
+            if (target != null) webView.goBackOrForward(target - history.currentIndex)
+            else { nativeScreen = "tasks"; updateNativeVisibility() }
+        }
+    }
+
+    private fun isWebAreaOutsideTasks(uri: Uri?): Boolean =
+        uri != null && isInternal(uri) && uri.path?.startsWith("/app/") == true &&
+            uri.path?.startsWith("/app/tasks") != true
+
+    private fun hasWebContextForTasks(): Boolean {
+        val current = webView.url?.let(Uri::parse)
+        if (isWebAreaOutsideTasks(current)) return true
+        if (current?.path?.startsWith("/app/tasks") != true) return false
+        val history = webView.copyBackForwardList()
+        return (history.currentIndex - 1 downTo 0).any { index ->
+            isWebAreaOutsideTasks(history.getItemAtIndex(index)?.url?.let(Uri::parse))
+        }
+    }
+
+    private fun logoutFromNativeTasks() {
+        clearNativeTaskSession()
+        nativeScreen = "web"
+        updateNativeVisibility()
+        webView.evaluateJavascript(
+            "(function(){if(location.origin==='https://salesly.com.br'){localStorage.removeItem('salesly:tokens');localStorage.removeItem('salesly:user');}})();",
+            { webView.loadUrl(loginUrl) }
+        )
+    }
+
+    private fun requestPushRegistration() {
+        pushRegistrationRequested = true
+        if (!hasNotificationPermission()) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            registerForPush()
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun registerForPush() {
+        // register() refreshes the FCM registration and delivers the FID via onRegistered().
+        FirebaseMessaging.getInstance().register()
+        PushInstallation.current(this)?.let(::publishPushRegistration)
+    }
+
+    private fun publishPushRegistration(installationId: String) {
+        if (!pushRegistrationRequested || !hasNotificationPermission() ||
+            webView.url?.let { isInternal(Uri.parse(it)) } != true) return
+        val detail = JSONObject().put("platform", "android").put("installationId", installationId)
+        webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('salesly:native-push-registration', { detail: ${detail} }))",
+            null
+        )
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PushInstallation.listener = ::publishPushRegistration
+        PushInstallation.current(this)?.let(::publishPushRegistration)
+    }
+
+    override fun onStop() {
+        PushInstallation.listener = null
+        super.onStop()
+    }
+
+    private fun handlePopupUrl(uri: Uri) {
+        if (uri.toString() == "about:blank") return
+        val popup = activePopup ?: return
+        activePopup = null // Consume the popup URL only once.
+        if (isInternal(uri)) {
+            webView.loadUrl(uri.toString())
+        } else {
+            routeNavigation(uri)
+        }
+        webView.post {
+            popup.stopLoading()
+            popup.destroy()
+        }
+    }
+
+    /** Returns true when WebView must not load the URL itself. */
+    private fun routeNavigation(uri: Uri): Boolean {
+        if (isInternal(uri)) return false
+        when (uri.scheme?.lowercase()) {
+            "https" -> {
+                if (uri.host.equals("wa.me", ignoreCase = true)) openWhatsApp(uri)
+                else openExternal(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+            }
+            "intent" -> openIntentLink(uri)
+            "tel", "mailto", "sms", "smsto", "whatsapp" ->
+                openExternal(Intent(Intent.ACTION_VIEW, uri))
+            // Block HTTP, file, content, javascript and unknown schemes.
+        }
+        return true
+    }
+
+    private fun isInternal(uri: Uri): Boolean =
+        uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals(host, ignoreCase = true)
+
+    private fun openWhatsApp(uri: Uri) {
+        val link = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        if (openExternal(Intent(link).setPackage("com.whatsapp"))) return
+        if (openExternal(Intent(link).setPackage("com.whatsapp.w4b"))) return
+        openExternal(link)
+    }
+
+    private fun openIntentLink(uri: Uri) {
+        try {
+            val intent = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+            intent.addCategory(Intent.CATEGORY_BROWSABLE)
+            intent.component = null
+            intent.selector = null
+            if (!openExternal(intent)) {
+                val fallback = intent.getStringExtra("browser_fallback_url")?.let(Uri::parse)
+                if (fallback?.scheme.equals("https", ignoreCase = true)) {
+                    openExternal(Intent(Intent.ACTION_VIEW, fallback).addCategory(Intent.CATEGORY_BROWSABLE))
+                }
+            }
+        } catch (_: Exception) {
+            // Malformed or unsupported intent URL: keep Salesly visible.
+        }
+    }
+
+    private fun openExternal(intent: Intent): Boolean = try {
+        startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
+    private fun isExitPage(uri: Uri?): Boolean {
+        if (uri == null || !isInternal(uri)) return true
+        return uri.path in listOf("/", "/mobile", "/login")
+    }
+
+    private fun hasUsefulBackEntry(): Boolean {
+        val list = webView.copyBackForwardList()
+        if (list.currentIndex < 1) return false
+        val previous = list.getItemAtIndex(list.currentIndex - 1)?.url?.let(Uri::parse)
+        return !isExitPage(previous)
+    }
+
+    private fun loadEntry() {
+        if (!hasInternetNetwork()) {
+            showNetworkError()
+            if (!entryResolved && (flowPrefs.getBoolean("signup_pending", false) || !flowPrefs.getBoolean("onboarding_completed", false))) {
+                entryResolved = true
+                nativeScreen = if (flowPrefs.getBoolean("signup_pending", false)) "signup" else "onboarding"
+                updateNativeVisibility()
+            } else if (!entryResolved) {
+                nativeScreen = "web"
+                updateNativeVisibility()
+            }
+            return
+        }
+        mainFrameFailed = false
+        error.visibility = View.GONE
+        loading.visibility = View.VISIBLE
+        webView.loadUrl(startUrl)
+    }
+
+    private fun resolveEntry(url: String) {
+        if (entryResolved || !isInternal(Uri.parse(url))) return
+        if (Uri.parse(webView.url ?: url).path == "/login") {
+            finishEntryResolution(false)
+            return
+        }
+        webView.evaluateJavascript("(function(){try{return !!localStorage.getItem('salesly:tokens')}catch(e){return false}})()") { hasTokens ->
+            if (entryResolved) return@evaluateJavascript
+            val path = Uri.parse(webView.url ?: url).path
+            finishEntryResolution(path?.startsWith("/app/") == true ||
+                (hasTokens == "true" && path != "/login"))
+        }
+    }
+
+    private fun finishEntryResolution(active: Boolean) {
+        if (entryResolved) return
+        entryResolved = true
+        if (active) flowPrefs.edit().putBoolean("onboarding_completed", true)
+            .putBoolean("signup_pending", false).apply()
+        nativeScreen = when {
+            active -> "web"
+            flowPrefs.getBoolean("signup_pending", false) -> "signup"
+            flowPrefs.getBoolean("onboarding_completed", false) -> "web"
+            else -> "onboarding"
+        }
+        updateNativeVisibility()
+        if (active) pendingTaskDeepLink?.let { path ->
+            pendingTaskDeepLink = null
+            webView.loadUrl("https://salesly.com.br$path")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveOverdueTap(intent)
+        taskDeepLink(intent.data)?.let { path ->
+            if (entryResolved && nativeScreen == "web") webView.loadUrl("https://salesly.com.br$path")
+            else pendingTaskDeepLink = path
+        }
+    }
+
+    private fun receiveOverdueTap(source: Intent?) {
+        val id = OverdueTaskPayload.taskId(mapOf(
+            "type" to source?.getStringExtra("type"),
+            "taskId" to source?.getStringExtra("taskId")
+        )) ?: return
+        source?.removeExtra("type")
+        source?.removeExtra("taskId")
+        if (!overdueTaskOpen.receive(id)) return
+        overduePrefs.edit().putString("task_id", id).apply()
+        if (::webView.isInitialized) {
+            if (nativeSessionReady && webUserMatches) {
+                webView.url?.let { checkWebIdentity(it) { openPendingOverdueTask() } }
+            } else importWebSession()
+        }
+    }
+
+    private fun openPendingOverdueTask() {
+        val id = overdueTaskOpen.takeIfReady(nativeSessionReady && webUserMatches &&
+            ::webView.isInitialized && webView.url?.let { isInternal(Uri.parse(it)) } == true) ?: return
+        val userId = taskSession.userId()
+        Thread {
+            val result = runCatching { taskRepository.get(id) }
+            runOnUiThread {
+                val unauthorized = (result.exceptionOrNull() as? TaskHttpException)?.status == 401
+                if (unauthorized) {
+                    overdueTaskOpen.complete(id, keepPending = true)
+                    clearNativeTaskSession()
+                    nativeScreen = "web"
+                    updateNativeVisibility()
+                    webView.loadUrl(loginUrl)
+                    return@runOnUiThread
+                }
+                if (!nativeSessionReady || !webUserMatches || userId == null || taskSession.userId() != userId) {
+                    overdueTaskOpen.complete(id, keepPending = true)
+                    return@runOnUiThread
+                }
+                result.onSuccess { task ->
+                    overdueTaskOpen.complete(id)
+                    overduePrefs.edit().remove("task_id").apply()
+                    val consultantId = taskSession.read()?.first?.optString("consultantId")
+                    if (consultantId != null) {
+                        val vm = taskViewModel ?: TasksViewModel(taskRepository, consultantId).also { taskViewModel = it }
+                        nativeTasksReturnToWeb = hasWebContextForTasks()
+                        vm.openLoadedDetail(task)
+                        nativeScreen = "tasks"
+                        updateNativeVisibility()
+                    }
+                }.onFailure { failure ->
+                    overdueTaskOpen.complete(id)
+                    overduePrefs.edit().remove("task_id").apply()
+                    val message = when ((failure as? TaskHttpException)?.status) {
+                        404 -> "Esta tarefa não está mais disponível."
+                        403 -> "Você não tem acesso a esta tarefa."
+                        else -> "Não foi possível carregar a tarefa. Verifique sua conexão e tente novamente."
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null))
+                }
+            }
+        }.start()
+    }
+
+    private fun taskDeepLink(uri: Uri?): String? {
+        if (uri == null || !isInternal(uri)) return null
+        val path = uri.path ?: return null
+        return path.takeIf { Regex("^/app/tasks(?:/[A-Za-z0-9_-]+)?$").matches(it) }
+    }
+
+    private fun openWebLogin() {
+        entryResolved = true
+        nativeScreen = "web"
+        updateNativeVisibility()
+        webView.loadUrl(loginUrl)
+    }
+
+    private fun updateNativeVisibility() {
+        nativeFlow.visibility = if (nativeScreen == "web") View.GONE else View.VISIBLE
+        resumeSignup.visibility = if (nativeScreen == "web" && flowPrefs.getBoolean("signup_pending", false)) View.VISIBLE else View.GONE
+        if (nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "tasks") {
+            loading.visibility = View.GONE
+            error.visibility = View.GONE
+        }
+        updateWebNavigation()
+    }
+
+    private fun updateWebNavigation() {
+        if (!::webNavigation.isInitialized || !::webView.isInitialized) return
+        val uri = webView.url?.let(Uri::parse)
+        webNavigationPath = uri?.path.orEmpty()
+        val visible = nativeScreen == "web" && nativeSessionReady && webUserMatches &&
+            uri != null && isInternal(uri) && uri.path?.startsWith("/app/") == true
+        webNavigation.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) webMoreOpen = false
+        updateWebViewBottomMargin()
+    }
+
+    private fun updateWebViewBottomMargin() {
+        if (!::webNavigation.isInitialized || !::webView.isInitialized) return
+        val params = webView.layoutParams as FrameLayout.LayoutParams
+        val bottom = if (webNavigation.visibility == View.VISIBLE)
+            webNavigation.height.takeIf { it > 0 } ?: (80 * resources.displayMetrics.density).toInt()
+        else 0
+        if (params.bottomMargin != bottom) {
+            params.bottomMargin = bottom
+            webView.layoutParams = params
+        }
+    }
+
+    private fun installSession(session: TrialSession) {
+        clearNativeTaskSession()
+        runCatching { taskSession.save(session.user, session.tokens) }
+        nativeSessionReady = false
+        pendingSession = session
+        nativeScreen = "loading"
+        updateNativeVisibility()
+        if (webView.url?.let { isInternal(Uri.parse(it)) } == true) {
+            // Reload an HTTPS document on the Salesly origin before writing localStorage.
+            webView.reload()
+        } else loadEntry()
+    }
+
+    private fun hasInternetNetwork(): Boolean {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun showNetworkError() {
+        mainFrameFailed = true
+        loading.visibility = View.GONE
+        error.visibility = if (nativeScreen == "onboarding" || nativeScreen == "signup") View.GONE else View.VISIBLE
+    }
+
+    private fun showContent() {
+        loading.visibility = View.GONE
+        error.visibility = View.GONE
+    }
+
+    private fun closePopup() {
+        activePopup?.apply {
+            stopLoading()
+            destroy()
+        }
+        activePopup = null
+    }
+
+    class RecreationMarker : ViewModel() {
+        var initialized = false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        draft.password = ""
+        closePopup()
+        webView.destroy()
+        super.onDestroy()
+    }
+}
