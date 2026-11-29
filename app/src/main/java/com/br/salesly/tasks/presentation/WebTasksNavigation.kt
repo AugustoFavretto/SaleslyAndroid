@@ -18,6 +18,7 @@ internal fun WebTasksNavigation(
     moreOpen: Boolean,
     onTasks: () -> Unit,
     onScheduled: () -> Unit,
+    onSalete: () -> Unit,
     onMore: () -> Unit,
     onDismissMore: () -> Unit,
     onNavigate: (String) -> Unit,
@@ -33,7 +34,7 @@ internal fun WebTasksNavigation(
                 },
                 onTasks = onTasks,
                 onScheduled = onScheduled,
-                onSalete = {},
+                onSalete = onSalete,
                 onMore = onMore
             )
         }

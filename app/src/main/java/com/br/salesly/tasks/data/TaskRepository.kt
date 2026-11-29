@@ -126,6 +126,8 @@ internal class TaskRepository(
     fun messages(id: String): JSONArray = call("GET", "/customers/${enc(id)}/messages?limit=10").getJSONArray("data")
     fun aiTracking(id: String, enabled: Boolean) { call("PATCH", "/customers/${enc(id)}/ai-tracking", JSONObject().put("aiEnabled", enabled)) }
 
+    internal fun authenticatedJson(method: String, path: String, body: JSONObject? = null): JSONObject = call(method, path, body)
+
     private fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
         val original = session.read()
         val token = original?.second?.optString("accessToken")?.takeIf(String::isNotBlank)

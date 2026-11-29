@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.br.salesly.tasks.presentation.components.*
+import com.br.salesly.tasks.domain.canPerformFollowUpAction
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -51,6 +52,13 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onWeb: (St
         state.consultantNameError?.let { ErrorRow(it, vm::retryConsultantName) }
 
         if (task.customerId != null) {
+            TaskFollowUpCard(task, state.followUpPendingAction,
+                canAct = canPerformFollowUpAction(task, false, state.busy,
+                    state.privateConversation, state.conversationLoading),
+                accessMessage = if (state.privateConversation) "Ações indisponíveis para esta conversa."
+                    else if (state.conversationLoading) "Verificando acesso à conversa…" else null,
+                onEnd = { outcome -> followUpConfirm = outcome },
+                onRemove = { followUpConfirm = "remove" })
             TaskConversationCard(task.customerName, channel, channelLink, state.messages,
                 state.conversationLoading, state.conversationError, state.privateConversation,
                 windowNotice, onExternal) {
@@ -74,11 +82,6 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onWeb: (St
                     TextButton(onClick = { scheduling = true }, enabled = state.draft.isNotBlank() && !task.channelWindowClosed,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Agendar mensagem") }
                 }
-            }
-            if (task.inFollowUp) DetailSection("Follow-up") {
-                OutlinedButton(onClick = { followUpConfirm = "sale_closed" }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Venda fechada") }
-                OutlinedButton(onClick = { followUpConfirm = "not_interested" }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Sem interesse") }
-                TextButton(onClick = { followUpConfirm = "remove" }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Remover da régua") }
             }
             DetailSection("Outras tarefas do cliente") {
                 if (state.othersLoading && state.others.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -108,11 +111,21 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onWeb: (St
     if (calendarConfirm) AlertDialog(onDismissRequest = { calendarConfirm = false }, title = { Text("Adicionar ao Google Calendar?") },
         confirmButton = { TextButton(onClick = { calendarConfirm = false; vm.addToCalendar() }) { Text("Adicionar") } },
         dismissButton = { TextButton(onClick = { calendarConfirm = false }) { Text("Cancelar") } })
-    followUpConfirm?.let { outcome -> AlertDialog(onDismissRequest = { followUpConfirm = null }, title = { Text("Confirmar ação de follow-up?") },
-        confirmButton = { TextButton(onClick = {
-            followUpConfirm = null
-            if (outcome == "remove") vm.removeFromRoster() else vm.endFollowUp(outcome)
-        }) { Text("Confirmar") } }, dismissButton = { TextButton(onClick = { followUpConfirm = null }) { Text("Cancelar") } }) }
+    followUpConfirm?.let { outcome ->
+        val removing = outcome == "remove"
+        val label = when (outcome) { "sale_closed" -> "Venda Fechada"; "not_interested" -> "Sem Interesse"; else -> "Tirar da régua" }
+        AlertDialog(onDismissRequest = { if (!state.busy) followUpConfirm = null },
+            title = { Text("Confirmar $label?") },
+            text = { Text(if (removing) "As próximas etapas de ${task.customerName} serão canceladas. Esta ação não registra um resultado de venda."
+                else "Este resultado será registrado no follow-up de ${task.customerName}.") },
+            confirmButton = { TextButton(onClick = {
+                if (!state.busy && !state.privateConversation && !state.conversationLoading) {
+                    followUpConfirm = null
+                    if (removing) vm.removeFromRoster() else vm.endFollowUp(outcome)
+                }
+            }, enabled = !state.busy && !state.privateConversation && !state.conversationLoading) { Text("Confirmar") } },
+            dismissButton = { TextButton(onClick = { followUpConfirm = null }, enabled = !state.busy) { Text("Cancelar") } })
+    }
 }
 
 @Composable

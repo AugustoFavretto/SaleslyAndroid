@@ -28,9 +28,15 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 import com.br.salesly.tasks.presentation.components.*
+import com.br.salesly.salete.presentation.SaleteScreen
+import com.br.salesly.salete.presentation.SaleteViewModel
 @Composable
 internal fun NativeTasksScreen(
     viewModel: TasksViewModel,
+    saleteViewModel: SaleteViewModel,
+    selectedSection: String,
+    onSelectSection: (String) -> Unit,
+    onCloseSalete: () -> Unit,
     userName: String,
     companyName: String,
     role: String,
@@ -59,16 +65,18 @@ internal fun NativeTasksScreen(
         }
     }
     SaleslyTasksTheme {
+      Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!keyboardVisible) {
+                if (!keyboardVisible && selectedSection != "salete") {
                     TasksBottomBar(
-                        onTasks = { if (state.selected != null) viewModel.openList() else viewModel.refresh() },
+                        onTasks = { onSelectSection("tasks"); if (state.selected != null) viewModel.openList() else viewModel.refresh() },
                         onScheduled = { onWeb("/app/scheduled-messages") },
-                        onSalete = {},
-                        onMore = { moreOpen = true }
+                        onSalete = { onSelectSection("salete") },
+                        onMore = { moreOpen = true },
+                        selected = "tasks"
                     )
                 }
             }
@@ -97,9 +105,11 @@ internal fun NativeTasksScreen(
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
           }
         }
+        if (selectedSection == "salete") SaleteScreen(saleteViewModel, onCloseSalete)
         if (moreOpen) TasksMoreSheet(role, consultantId, userName, onDismiss = { moreOpen = false }, onNavigate = { path ->
             moreOpen = false
-            if (path == "/app/tasks") viewModel.openList() else onWeb(path)
+            if (path == "/app/tasks") { onSelectSection("tasks"); viewModel.openList() } else onWeb(path)
         }, onLogout = { moreOpen = false; onLogout() })
+      }
     }
 }

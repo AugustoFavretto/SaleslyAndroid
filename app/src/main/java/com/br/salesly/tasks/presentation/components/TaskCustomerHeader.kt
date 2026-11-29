@@ -42,8 +42,9 @@ internal fun TaskCustomerHeader(group: TaskCustomerGroup, onCustomer: (String) -
             Column(Modifier.weight(1f)) {
                 Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(if (group.id == "personal") "Tarefas sem cliente" else "Tarefas deste cliente",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (group.id == "personal") "Tarefas sem cliente" else "Ver cliente",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (group.id == "personal") MaterialTheme.colorScheme.onSurfaceVariant else SaleslyGreen)
             }
             Text("${group.tasks.size} ${if (group.tasks.size == 1) "tarefa" else "tarefas"}",
                 style = MaterialTheme.typography.labelMedium, color = SaleslyGreen,

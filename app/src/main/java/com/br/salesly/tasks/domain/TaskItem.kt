@@ -8,9 +8,13 @@ internal data class TaskItem(
     val reason: String, val dueAt: String, val createdAt: String, val dateConfirmed: Boolean,
     val timeConfirmed: Boolean, val status: String, val priority: String, val channel: String?,
     val customerPhone: String?, val inFollowUp: Boolean, val suggestion: String?, val customerStatus: String?,
-    val customerUsername: String?, val lastCustomerMsgAt: String?, val suggestionWasSent: Boolean
+    val customerUsername: String?, val lastCustomerMsgAt: String?, val suggestionWasSent: Boolean,
+    val followUpStageId: String? = null, val followUpStage: FollowUpStage? = null,
+    val isFollowUpWorkflow: Boolean? = null, val followUp: FollowUpRoster? = null
 ) {
     val done get() = status == "done"
+    val isFollowUpTask get() = followUpStageId != null
+    val followUpStepNumber: Long? get() = followUpStage?.position?.takeIf { it >= 0 }?.toLong()?.plus(1)
     val overdue get() = status in setOf("pending", "notified") && runCatching {
         Instant.parse(if (dateConfirmed) dueAt else createdAt).plusSeconds(86400).isBefore(Instant.now())
     }.getOrDefault(false)

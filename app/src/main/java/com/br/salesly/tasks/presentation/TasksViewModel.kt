@@ -6,6 +6,7 @@ import com.br.salesly.tasks.domain.TaskItem
 import com.br.salesly.tasks.domain.TaskCounts
 import com.br.salesly.tasks.domain.TaskCustomerOption
 import com.br.salesly.tasks.domain.restoreTaskInOrder
+import com.br.salesly.tasks.domain.canPerformFollowUpAction
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,7 +56,8 @@ internal class TasksViewModel(private val repository: TaskRepository, private va
     }
 
     private fun showDetail(task: TaskItem) {
-        mutable.update { it.copy(selected = task, loading = false, error = null, draft = task.suggestion.orEmpty(),
+        mutable.update { it.copy(selected = task, loading = false, error = null,
+            draft = if (it.selected?.id == task.id) it.draft else task.suggestion.orEmpty(),
             suggestionText = task.suggestion.takeUnless { _ -> task.suggestionWasSent },
             messages = emptyList(), conversationError = null, privateConversation = false, conversationLoading = true,
             others = emptyList(), othersPage = 0, othersTotalPages = 1, othersLoading = false, othersError = null,
@@ -63,6 +65,15 @@ internal class TasksViewModel(private val repository: TaskRepository, private va
         loadOthers(task, 1)
         loadConversation(task)
         if (task.consultantId != myConsultantId) loadConsultantName(task.consultantId)
+    }
+    private fun refreshCurrentDetail(id: String) {
+        val generation = ++detailGeneration
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.get(id) } }
+                .onSuccess { task -> if (generation == detailGeneration && mutable.value.selected?.id == id) showDetail(task) }
+                .onFailure { failure -> if (generation == detailGeneration && mutable.value.selected?.id == id)
+                    mutable.update { it.copy(error = failure.message ?: "Não foi possível atualizar o detalhe da tarefa") } }
+        }
     }
     private fun loadOthers(task: TaskItem, page: Int) {
         val id = task.customerId ?: return
@@ -282,8 +293,51 @@ internal class TasksViewModel(private val repository: TaskRepository, private va
         mutate { repo, task -> repo.update(task.id, JSONObject().put("dueAt", dueAt).put("timeConfirmed", timeConfirmed)) }
     }
     fun addToCalendar() { mutate { repo, task -> repo.calendar(task.id) } }
-    fun endFollowUp(outcome: String) { mutate { repo, task -> repo.endFollowUp(task.id, outcome) } }
-    fun removeFromRoster() { mutate { repo, task -> task.customerId?.let(repo::removeFollowUp) } }
+    private fun actionableFollowUpTask(removing: Boolean): TaskItem? {
+        val state = mutable.value
+        val task = state.selected ?: return null
+        if (!canPerformFollowUpAction(task, removing, state.busy, state.privateConversation,
+                state.conversationLoading)) return null
+        return task
+    }
+    fun endFollowUp(outcome: String) {
+        if (outcome !in setOf("sale_closed", "not_interested")) return
+        val task = actionableFollowUpTask(removing = false) ?: return
+        mutable.update { it.copy(busy = true, followUpPendingAction = outcome, error = null) }
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.endFollowUp(task.id, outcome) } }
+                .onSuccess {
+                    mutable.update { it.copy(busy = false, followUpPendingAction = null) }
+                    showFeedback("Follow-up do cliente encerrado.", true)
+                    if (mutable.value.selected?.id == task.id) {
+                        mutable.update { it.copy(selected = task.copy(isFollowUpWorkflow = false)) }
+                        refreshCurrentDetail(task.id)
+                    }
+                    refresh()
+                }.onFailure { failure ->
+                    mutable.update { it.copy(busy = false, followUpPendingAction = null,
+                        error = failure.message ?: "Não foi possível encerrar o follow-up.") }
+                    showFeedback("Não foi possível encerrar o follow-up.", false)
+                }
+        }
+    }
+    fun removeFromRoster() {
+        val task = actionableFollowUpTask(removing = true) ?: return
+        val customerId = task.customerId ?: return
+        mutable.update { it.copy(busy = true, followUpPendingAction = "remove", error = null) }
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.removeFollowUp(customerId) } }
+                .onSuccess {
+                    mutable.update { it.copy(busy = false, followUpPendingAction = null) }
+                    showFeedback("${task.customerName} saiu da régua. Etapas abertas canceladas.", true)
+                    if (mutable.value.selected?.id == task.id) openList() else refresh()
+                }.onFailure { failure ->
+                    mutable.update { it.copy(busy = false, followUpPendingAction = null,
+                        error = failure.message ?: "Não foi possível tirar o cliente da régua.") }
+                    showFeedback("Não foi possível tirar o cliente da régua.", false)
+                }
+        }
+    }
     fun schedule(at: String) {
         if (mutable.value.privateConversation || mutable.value.conversationLoading) return
         val windowEnd = mutable.value.selected?.channelWindowEnd

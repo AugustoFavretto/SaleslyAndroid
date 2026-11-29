@@ -24,5 +24,5 @@ internal data class TasksState(
     val showActivities: Boolean = false, val othersPage: Int = 0, val othersTotalPages: Int = 1,
     val othersLoading: Boolean = false, val othersError: String? = null,
     val consultantName: String? = null, val consultantNameError: String? = null,
-    val feedback: TaskFeedback? = null
+    val feedback: TaskFeedback? = null, val followUpPendingAction: String? = null
 )

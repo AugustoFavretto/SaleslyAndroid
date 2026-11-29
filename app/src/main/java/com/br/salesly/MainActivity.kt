@@ -54,6 +54,8 @@ import com.br.salesly.tasks.data.TaskHttpException
 import com.br.salesly.tasks.presentation.TasksViewModel
 import com.br.salesly.tasks.presentation.NativeTasksScreen
 import com.br.salesly.tasks.presentation.WebTasksNavigation
+import com.br.salesly.salete.data.SaleteRepository
+import com.br.salesly.salete.presentation.SaleteViewModel
 import java.util.UUID
 import kotlin.math.max
 
@@ -82,6 +84,9 @@ class MainActivity : AppCompatActivity() {
         } }) }
     private val taskRequests = TaskRequestDeduplicator()
     private var taskViewModel: TasksViewModel? = null
+    private var saleteViewModel: SaleteViewModel? = null
+    private var nativeSection by mutableStateOf("tasks")
+    private var saleteReturnToWeb = false
     private var nativeSessionReady = false
     private var webUserMatches = false
     private var identityCheck = 0
@@ -167,6 +172,10 @@ class MainActivity : AppCompatActivity() {
                 taskViewModel?.let { vm ->
                     val user = taskSession.read()?.first
                     NativeTasksScreen(vm,
+                    saleteViewModel = saleteViewModel ?: SaleteViewModel(SaleteRepository(taskRepository)).also { saleteViewModel = it },
+                    selectedSection = nativeSection,
+                    onSelectSection = { nativeSection = it; if (it == "salete") saleteReturnToWeb = false },
+                    onCloseSalete = ::closeNativeSalete,
                     userName = user?.optString("name").orEmpty().ifBlank { "Salesly" },
                     companyName = user?.optString("company")?.takeIf { it.isNotBlank() && it != "null" } ?: "Minhas tarefas",
                     role = user?.optString("role").orEmpty(),
@@ -192,6 +201,7 @@ class MainActivity : AppCompatActivity() {
                 moreOpen = webMoreOpen,
                 onTasks = { openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null)) },
                 onScheduled = { webView.loadUrl("https://salesly.com.br/app/scheduled-messages") },
+                onSalete = { openNativeSalete() },
                 onMore = { webMoreOpen = true },
                 onDismissMore = { webMoreOpen = false },
                 onNavigate = { path ->
@@ -226,6 +236,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (nativeScreen == "onboarding") { finish(); return }
                 if (nativeScreen == "tasks") {
+                    if (nativeSection == "salete") { closeNativeSalete(); return }
                     val vm = taskViewModel
                     if (vm?.state?.value?.selected != null) vm.openList()
                     else closeNativeTasks()
@@ -445,7 +456,7 @@ class MainActivity : AppCompatActivity() {
             if (!webUserMatches && nativeScreen == "tasks") {
                 nativeScreen = "web"; updateNativeVisibility()
             }
-            if (!webUserMatches) { taskViewModel = null; taskRequests.clear() }
+            if (!webUserMatches) { taskViewModel = null; resetSaleteSession(); taskRequests.clear() }
             if (webUserMatches) signalNativeSessionReady()
             updateWebNavigation()
             if (webUserMatches) openPendingOverdueTask()
@@ -479,10 +490,35 @@ class MainActivity : AppCompatActivity() {
         val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
         val vm = taskViewModel ?: TasksViewModel(taskRepository, consultantId).also { taskViewModel = it }
         nativeTasksReturnToWeb = returnToWeb
+        nativeSection = "tasks"
         nativeScreen = "tasks"
         updateNativeVisibility()
         if (request.taskId == null) vm.openList() else vm.openDetail(request.taskId)
         return true
+    }
+
+    private fun openNativeSalete(): Boolean {
+        if (!nativeSessionReady || !webUserMatches || !taskSession.eligible()) {
+            importWebSession()
+            return false
+        }
+        val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
+        if (taskViewModel == null) taskViewModel = TasksViewModel(taskRepository, consultantId)
+        nativeTasksReturnToWeb = hasWebContextForTasks()
+        saleteReturnToWeb = true
+        nativeSection = "salete"
+        nativeScreen = "tasks"
+        updateNativeVisibility()
+        return true
+    }
+
+    private fun closeNativeSalete() {
+        nativeSection = "tasks"
+        if (saleteReturnToWeb) {
+            saleteReturnToWeb = false
+            nativeScreen = "web"
+            updateNativeVisibility()
+        }
     }
 
     private fun importWebSession(force: Boolean = false) {
@@ -499,6 +535,7 @@ class MainActivity : AppCompatActivity() {
             val previousUser = taskSession.read()?.first
             if (previousUser != null && !snapshot.matches(previousUser)) {
                 taskViewModel = null
+                resetSaleteSession()
                 taskRequests.clear()
                 pendingNativeRequest = null
                 if (nativeScreen == "tasks") { nativeScreen = "web"; updateNativeVisibility() }
@@ -555,6 +592,7 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             taskSession.clear()
                             taskViewModel = null
+                            resetSaleteSession()
                         }
                         finishWebSessionImport(generation)
                     }
@@ -575,6 +613,22 @@ class MainActivity : AppCompatActivity() {
     private fun signalNativeSessionReady() {
         if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
         webView.evaluateJavascript("window.__saleslyNativeTasksReady=true;window.dispatchEvent(new Event('salesly:native-session-ready'));", null)
+        openPendingTaskDeepLink()
+    }
+
+    private fun openPendingTaskDeepLink(): Boolean {
+        val path = pendingTaskDeepLink ?: return false
+        if (!entryResolved || !nativeSessionReady || !webUserMatches) return false
+        val role = taskSession.read()?.first?.optString("role") ?: return false
+        if (role != "consultor" && role != "gestor") {
+            pendingTaskDeepLink = null
+            return false
+        }
+        val taskId = path.removePrefix("/app/tasks/").takeIf { path != "/app/tasks" }
+        val opened = openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), taskId))
+        if (opened)
+            pendingTaskDeepLink = null
+        return opened
     }
 
     private fun synchronizeWebTokens(previousRefreshToken: String, updatedTokens: JSONObject) {
@@ -582,6 +636,13 @@ class MainActivity : AppCompatActivity() {
         val previous = JSONObject.quote(previousRefreshToken)
         val updated = JSONObject.quote(updatedTokens.toString())
         webView.evaluateJavascript("(function(){try{if(location.origin!=='https://salesly.com.br')return;var t=JSON.parse(localStorage.getItem('salesly:tokens')||'null');if(t&&t.refreshToken===$previous)localStorage.setItem('salesly:tokens',$updated)}catch(e){}})()", null)
+    }
+
+    private fun resetSaleteSession() {
+        saleteViewModel?.closeSession()
+        saleteViewModel = null
+        nativeSection = "tasks"
+        saleteReturnToWeb = false
     }
 
     private fun clearNativeTaskSession() {
@@ -593,6 +654,7 @@ class MainActivity : AppCompatActivity() {
         nativeSessionReady = false
         webUserMatches = false
         taskViewModel = null
+        resetSaleteSession()
         taskRequests.clear()
         webReturnToTasksIndex = null
         nativeTasksReturnToWeb = false
@@ -809,8 +871,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateNativeVisibility()
         if (active) pendingTaskDeepLink?.let { path ->
-            pendingTaskDeepLink = null
-            webView.loadUrl("https://salesly.com.br$path")
+            if (!openPendingTaskDeepLink()) webView.loadUrl("https://salesly.com.br$path")
         }
     }
 
@@ -819,8 +880,9 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         receiveOverdueTap(intent)
         taskDeepLink(intent.data)?.let { path ->
-            if (entryResolved && nativeScreen == "web") webView.loadUrl("https://salesly.com.br$path")
-            else pendingTaskDeepLink = path
+            pendingTaskDeepLink = path
+            if (!openPendingTaskDeepLink() && entryResolved && nativeScreen == "web")
+                webView.loadUrl("https://salesly.com.br$path")
         }
     }
 
