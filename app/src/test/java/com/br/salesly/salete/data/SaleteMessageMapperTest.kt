@@ -2,25 +2,37 @@ package com.br.salesly.salete.data
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SaleteMessageMapperTest {
-    @Test fun mapsTextAudioAndPagination() {
-        val page = JSONObject("""{"data":{"messages":[
-          {"id":"1","role":"user","type":"audio","durationMs":2400,"createdAt":"2026-11-29T12:00:00Z"},
-          {"id":"2","role":"assistant","type":"text","text":"Pode deixar.","createdAt":"2026-11-29T12:00:02Z"}
-        ],"nextCursor":"older-1"}}""").toSaletePage()
+    @Test fun mapsHistoryWithAudioTranscriptionAndReply() {
+        val page = JSONObject("""{"data":[{
+          "messageId":"msg-12345678", "text":null, "actionId":null,
+          "attachments":[{"name":"audio.m4a","contentType":"audio/mp4","size":2048}],
+          "reply":{"user_message":{"transcripts":[{"text":"Ligar para Ana"}]},
+                   "reply":{"text":"Anotei.","cards":[{"title":"Ligar para Ana", "buttons":[{"id":"a_12345678","label":"Desfazer"}]}]}},
+          "createdAt":"2026-11-30T12:00:00Z"
+        }]}""").toSaleteHistory()
 
         assertEquals(2, page.messages.size)
-        assertEquals(2400L, page.messages[0].durationMs)
-        assertNull(page.messages[0].text)
-        assertEquals("Pode deixar.", page.messages[1].text)
-        assertEquals("older-1", page.nextCursor)
+        assertEquals("audio", page.messages[0].type)
+        assertEquals("Ligar para Ana", page.messages[0].text)
+        assertEquals("Anotei.", page.messages[1].text)
+        assertEquals("Ligar para Ana", page.messages[1].reply!!.getJSONArray("cards").getJSONObject(0).getString("title"))
+        assertEquals("a_12345678", page.messages[1].reply!!.getJSONArray("cards").getJSONObject(0)
+            .getJSONArray("buttons").getJSONObject(0).getString("id"))
     }
 
-    @Test fun acceptsEndOfHistory() {
-        val page = JSONObject("""{"data":{"messages":[],"nextCursor":null}}""").toSaletePage()
-        assertNull(page.nextCursor)
+    @Test fun distinguishesProcessingFromCompletedSend() {
+        val processing = JSONObject("""{"status":"processing"}""")
+            .toSaleteResult("msg-12345678", "oi", null, emptyList(), "2026-11-30T12:00:00Z")
+        val completed = JSONObject("""{"message_id":"msg-12345678","reply":{"text":"Olá"}}""")
+            .toSaleteResult("msg-12345678", "oi", null, emptyList(), "2026-11-30T12:00:00Z")
+        assertTrue(processing.processing)
+        assertTrue(processing.messages.isEmpty())
+        assertFalse(completed.processing)
+        assertEquals("Olá", completed.messages[1].text)
     }
 }

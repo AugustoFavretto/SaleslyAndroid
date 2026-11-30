@@ -128,6 +128,71 @@ internal class TaskRepository(
 
     internal fun authenticatedJson(method: String, path: String, body: JSONObject? = null): JSONObject = call(method, path, body)
 
+    internal fun authenticatedMultipart(path: String, fields: Map<String, String>, files: List<MultipartFile>): JSONObject {
+        val original = session.read()
+        val token = original?.second?.optString("accessToken")?.takeIf(String::isNotBlank)
+            ?: throw TaskHttpException(401, "Sessão indisponível")
+        try { return requestMultipart(path, fields, files, token) }
+        catch (e: TaskHttpException) {
+            val expiresAt = session.read()?.second?.optLong("expiresAt") ?: 0L
+            val shouldRefresh = e.status == 401 || (e.status == 403 && expiresAt > 0L && expiresAt <= System.currentTimeMillis())
+            if (!shouldRefresh || !refresh(token, original.first.optString("id"), original.first.optString("tenantId"))) throw e
+            val current = session.read() ?: throw e
+            if (current.first.optString("id") != original.first.optString("id") ||
+                current.first.optString("tenantId") != original.first.optString("tenantId")) throw e
+            try { return requestMultipart(path, fields, files, current.second.optString("accessToken")) }
+            catch (retried: TaskHttpException) {
+                if (retried.status == 401) {
+                    session.clear()
+                    onSessionRejected()
+                }
+                throw retried
+            }
+        }
+    }
+
+    internal data class MultipartFile(val name: String, val contentType: String, val bytes: ByteArray)
+
+    private fun requestMultipart(path: String, fields: Map<String, String>, files: List<MultipartFile>, token: String): JSONObject {
+        val startedAt = HttpRequestLogger.start("POST", path)
+        var status: Int? = null
+        var connection: HttpURLConnection? = null
+        val boundary = "Salesly-${java.util.UUID.randomUUID()}"
+        try {
+            connection = URL(BASE + path).openConnection() as HttpURLConnection
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 30000
+            connection.readTimeout = 135000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            connection.doOutput = true
+            connection.outputStream.buffered().use { output ->
+                fun part(name: String, filename: String?, type: String, bytes: ByteArray) {
+                    output.write("--$boundary\r\n".toByteArray())
+                    val disposition = if (filename == null) "form-data; name=\"$name\"" else
+                        "form-data; name=\"$name\"; filename=\"${filename.replace(Regex("[\\r\\n\\\"]"), "_")}\""
+                    output.write("Content-Disposition: $disposition\r\nContent-Type: $type\r\n\r\n".toByteArray())
+                    output.write(bytes)
+                    output.write("\r\n".toByteArray())
+                }
+                fields.forEach { (name, value) -> part(name, null, "text/plain; charset=UTF-8", value.toByteArray(Charsets.UTF_8)) }
+                files.forEach { part("file", it.name, it.contentType, it.bytes) }
+                output.write("--$boundary--\r\n".toByteArray())
+            }
+            status = connection.responseCode
+            HttpRequestLogger.response("POST", path, status, startedAt)
+            val content = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+            if (status !in 200..299) throw TaskHttpException(status, json.optString("message", "Erro HTTP $status"))
+            return json
+        } catch (e: Exception) {
+            if (status == null) HttpRequestLogger.failure("POST", path, startedAt, e)
+            throw e
+        } finally { connection?.disconnect() }
+    }
+
     private fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
         val original = session.read()
         val token = original?.second?.optString("accessToken")?.takeIf(String::isNotBlank)
@@ -160,7 +225,7 @@ internal class TaskRepository(
             connection = URL(BASE + path).openConnection() as HttpURLConnection
             connection.requestMethod = method
             connection.connectTimeout = 30000
-            connection.readTimeout = 30000
+            connection.readTimeout = if (path == "/salete/chat/messages") 135000 else 30000
             connection.setRequestProperty("Accept", "application/json")
             if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
             if (body != null || method == "POST" || method == "PATCH") {

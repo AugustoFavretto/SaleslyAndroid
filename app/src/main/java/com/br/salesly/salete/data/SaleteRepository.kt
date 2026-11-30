@@ -1,27 +1,31 @@
 package com.br.salesly.salete.data
 
+import com.br.salesly.salete.domain.SaleteAttachment
 import com.br.salesly.salete.domain.SaletePage
 import com.br.salesly.tasks.data.TaskRepository
-import java.net.URLEncoder
-import android.util.Base64
-import java.util.UUID
 import org.json.JSONObject
+import java.time.Instant
 
-/** Uses the validated native session and refresh flow already shared with tasks. */
+/** Shares the native task session and token refresh flow. */
 internal class SaleteRepository(private val api: TaskRepository) {
-    fun history(cursor: String? = null): SaletePage {
-        val query = cursor?.let { "&cursor=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
-        return api.authenticatedJson("GET", "/salete/messages?limit=30$query").toSaletePage()
+    fun history(): SaletePage = api.authenticatedJson("GET", "/salete/chat/messages?limit=100").toSaleteHistory()
+
+    fun send(id: String, text: String?, actionId: String?, files: List<TaskRepository.MultipartFile>,
+             createdAt: String = Instant.now().toString()): SaletePage {
+        val attachments = files.map { SaleteAttachment(it.name, it.contentType, it.bytes.size.toLong()) }
+        val response = if (files.isEmpty()) {
+            val body = JSONObject().put("message_id", id)
+            text?.let { body.put("text", it) }
+            actionId?.let { body.put("action_id", it) }
+            api.authenticatedJson("POST", "/salete/chat/messages", body)
+        } else {
+            val fields = buildMap {
+                put("message_id", id)
+                text?.let { put("text", it) }
+                actionId?.let { put("action_id", it) }
+            }
+            api.authenticatedMultipart("/salete/chat/messages", fields, files)
+        }
+        return response.toSaleteResult(id, text, actionId, attachments, createdAt)
     }
-
-    fun sendText(text: String, clientMessageId: String = UUID.randomUUID().toString()): SaletePage =
-        api.authenticatedJson("POST", "/salete/messages", JSONObject()
-            .put("clientMessageId", clientMessageId).put("type", "text").put("text", text)).toSaletePage()
-
-    fun sendAudio(audio: ByteArray, durationMs: Long, clientMessageId: String = UUID.randomUUID().toString()): SaletePage =
-        api.authenticatedJson("POST", "/salete/messages", JSONObject()
-            .put("clientMessageId", clientMessageId).put("type", "audio")
-            .put("audio", JSONObject().put("mimeType", "audio/mp4")
-                .put("base64", Base64.encodeToString(audio, Base64.NO_WRAP))
-                .put("durationMs", durationMs))).toSaletePage()
 }
