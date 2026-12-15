@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 internal fun SignupInput(label: String, placeholder: String, value: String, onChange: (String) -> Unit, type: KeyboardType, error: Boolean, secret: Boolean = false) {
     Column {
         Text(label, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(value = value, onValueChange = onChange, placeholder = { Text(placeholder) }, isError = error, singleLine = true, visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White))
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(value = value, onValueChange = onChange, placeholder = { Text(placeholder) }, isError = error, singleLine = true, visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Canvas, unfocusedContainerColor = Canvas))
     }
 }

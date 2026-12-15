@@ -11,6 +11,7 @@ internal data class SaleteState(
     val waitingForReply: Boolean = false,
     val attachments: List<TaskRepository.MultipartFile> = emptyList(),
     val usedActions: Set<String> = emptySet(),
+    val usedQuickReplies: Set<String> = emptySet(),
     val error: String? = null,
     val sendError: String? = null,
     val loaded: Boolean = false

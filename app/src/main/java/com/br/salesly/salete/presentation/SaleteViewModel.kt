@@ -66,6 +66,13 @@ internal class SaleteViewModel(private val repository: SaleteRepository) : ViewM
         send(PendingMessage(UUID.randomUUID().toString(), text, null, state.attachments))
     }
 
+    fun sendQuickReply(messageId: String, text: String) {
+        val answer = text.trim().takeIf(String::isNotEmpty) ?: return
+        if (mutable.value.sending || mutable.value.waitingForReply || messageId in mutable.value.usedQuickReplies) return
+        mutable.update { it.copy(usedQuickReplies = it.usedQuickReplies + messageId) }
+        send(PendingMessage(UUID.randomUUID().toString(), answer, null, emptyList()))
+    }
+
     fun sendAudio(bytes: ByteArray, durationMs: Long) {
         if (mutable.value.sending || mutable.value.waitingForReply || bytes.isEmpty() || durationMs <= 0) return
         if (bytes.size > 20_000_000) {

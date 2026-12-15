@@ -21,7 +21,7 @@ internal fun PhoneInput(draft: SignupDraft) {
     var field by remember { mutableStateOf(TextFieldValue(draft.phone, TextRange(draft.phone.length))) }
     LaunchedEffect(draft.phone) { if (field.text != draft.phone) field = TextFieldValue(draft.phone, TextRange(draft.phone.length)) }
     Column {
-        Text("Celular (WhatsApp)", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text("Seu telefone com DDD", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(value = field, onValueChange = { proposed ->
             var digits = PhoneMask.digits(proposed.text)
@@ -34,6 +34,6 @@ internal fun PhoneInput(draft: SignupDraft) {
             val cursor = if (cursorDigits == 0) 0 else masked.indices.filter { masked[it].isDigit() }.getOrNull(cursorDigits - 1)?.plus(1) ?: masked.length
             field = TextFieldValue(masked, TextRange(cursor))
             draft.phone = masked; draft.save()
-        }, placeholder = { Text("(11) 99999-9999") }, isError = draft.errorField == "phone", singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White))
+        }, placeholder = { Text("(11) 99999-9999") }, isError = draft.errorField == "phone", singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Canvas, unfocusedContainerColor = Canvas))
     }
 }

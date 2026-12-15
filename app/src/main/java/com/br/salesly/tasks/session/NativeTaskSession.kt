@@ -46,7 +46,7 @@ internal class NativeTaskSession(context: Context) {
     @Synchronized fun clear() { prefs.edit().clear().apply() }
 
     fun eligible(): Boolean = read()?.let { (user, tokens) ->
-        user.optString("role") in setOf("consultor", "gestor") &&
+        user.optString("role") in setOf("admin_global", "master", "owner", "empresa", "gestor", "consultor", "individual") &&
             user.optString("id").isNotBlank() &&
             tokens.optString("refreshToken").isNotBlank()
     } == true

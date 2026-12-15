@@ -61,6 +61,16 @@ class TaskItemMapperFollowUpTest {
         assertFalse(rosterWithoutStage.isFollowUpTask)
     }
 
+    @Test fun readsCustomerListeningStateForTaskDetail() {
+        val paused = taskJson(""""customer":{"name":"Ana","aiEnabled":false}""").toTaskItem()
+        val listening = taskJson(""""customer":{"name":"Ana","aiEnabled":true}""").toTaskItem()
+        val unknown = taskJson(""""customer":{"name":"Ana"}""").toTaskItem()
+
+        assertEquals(false, paused.customerAiEnabled)
+        assertEquals(true, listening.customerAiEnabled)
+        assertNull(unknown.customerAiEnabled)
+    }
+
     private fun taskJson(extra: String, status: String = "pending"): JSONObject = JSONObject("""
         {"id":"task-1","customerId":"customer-1","consultantId":"consultant-1",
          "reason":"Retomar contato","dueAt":"2026-11-29T12:00:00Z",

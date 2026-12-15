@@ -54,7 +54,7 @@ class NativeTaskBridgeTest {
         try {
             listOf("consultor", "gestor", "master", "empresa").forEach { role ->
                 session.save(JSONObject().put("id", "user-test").put("role", role), tokens)
-                assertEquals(role in setOf("consultor", "gestor"), session.eligible())
+                assertEquals(role in setOf("consultor", "gestor", "master", "empresa"), session.eligible())
             }
         } finally { session.clear() }
     }

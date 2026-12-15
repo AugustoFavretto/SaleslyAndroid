@@ -40,9 +40,9 @@ internal fun SaleteComposer(draft: String, recordingSeconds: Int?, sending: Bool
                             attachments: List<TaskRepository.MultipartFile>,
                             onDraft: (String) -> Unit, onSend: () -> Unit,
                             onRecord: () -> Unit, onCancelRecording: () -> Unit,
-                            onAttach: () -> Unit, onRemoveAttachment: (Int) -> Unit) {
-    Surface(color = SaletePalette.background()) {
-        Column {
+                            onAttach: () -> Unit, onRemoveAttachment: (Int) -> Unit,
+                            modifier: Modifier = Modifier) {
+    Column(modifier) {
         if (attachments.isNotEmpty()) {
             LazyRow(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,8 +63,8 @@ internal fun SaleteComposer(draft: String, recordingSeconds: Int?, sending: Bool
             }
         }
         Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            shape = CircleShape, color = SaletePalette.card(),
-            border = BorderStroke(1.dp, SaletePalette.border()), shadowElevation = 5.dp) {
+            shape = CircleShape, color = SaletePalette.card().copy(alpha = .84f),
+            border = BorderStroke(1.dp, SaletePalette.border().copy(alpha = .8f)), shadowElevation = 5.dp) {
         Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (recordingSeconds == null) IconButton(onClick = onAttach,
@@ -105,7 +105,6 @@ internal fun SaleteComposer(draft: String, recordingSeconds: Int?, sending: Bool
                     }
                 }
             }
-        }
         }
         }
     }

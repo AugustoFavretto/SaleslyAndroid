@@ -7,6 +7,9 @@ import com.br.salesly.tasks.domain.TaskPage
 import com.br.salesly.tasks.domain.TaskCounts
 import com.br.salesly.tasks.domain.isDueOn
 import com.br.salesly.tasks.domain.TaskCustomerOption
+import com.br.salesly.tasks.domain.TaskScope
+import com.br.salesly.tasks.domain.ConsultantSummary
+import com.br.salesly.tasks.domain.TenantOption
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,8 +63,8 @@ internal class TaskRepository(
         return user
     }
 
-    fun list(filtro: String, followUp: String, completed: Boolean, page: Int): TaskPage {
-        val query = "?page=$page&perPage=50&followUp=$followUp" + if (completed) "&status=done" else "&filtro=$filtro"
+    fun list(filtro: String, followUp: String, completed: Boolean, page: Int, scope: TaskScope = TaskScope("consultor")): TaskPage {
+        val query = "?page=$page&perPage=50&followUp=$followUp" + (if (completed) "&status=done" else "&filtro=$filtro") + scope.query
         val result = call("GET", "/tasks$query")
         val array = result.getJSONArray("data")
         return TaskPage((0 until array.length()).map { array.getJSONObject(it).toTaskItem() },
@@ -70,17 +73,17 @@ internal class TaskRepository(
 
     // The published /tasks contract has no date parameter. Read every page in API order
     // before applying the selected calendar day, so later pages are never omitted.
-    fun listForDate(date: LocalDate, followUp: String, zone: ZoneId): TaskPage {
-        val first = list("todas", followUp, false, 1)
+    fun listForDate(date: LocalDate, followUp: String, zone: ZoneId, scope: TaskScope = TaskScope("consultor")): TaskPage {
+        val first = list("todas", followUp, false, 1, scope)
         val matching = first.items.filter { it.isDueOn(date, zone) }.toMutableList()
         for (page in 2..first.totalPages) {
-            matching += list("todas", followUp, false, page).items.filter { it.isDueOn(date, zone) }
+            matching += list("todas", followUp, false, page, scope).items.filter { it.isDueOn(date, zone) }
         }
         return TaskPage(matching, 1, 1)
     }
 
-    fun counts(followUp: String): TaskCounts {
-        val data = call("GET", "/tasks/counts?followUp=$followUp").getJSONObject("data")
+    fun counts(followUp: String, scope: TaskScope = TaskScope("consultor")): TaskCounts {
+        val data = call("GET", "/tasks/counts?followUp=$followUp${scope.query}").getJSONObject("data")
         return TaskCounts(data.optInt("hoje"), data.optInt("atrasadas"), data.optInt("todas"), data.optInt("concluidas"))
     }
 
@@ -108,8 +111,24 @@ internal class TaskRepository(
     fun calendar(id: String, body: JSONObject? = null) { call("POST", "/tasks/${enc(id)}/google-calendar", body) }
     fun endFollowUp(id: String, outcome: String) { call("POST", "/tasks/${enc(id)}/follow-up/end", JSONObject().put("outcome", outcome)) }
     fun removeFollowUp(customerId: String) { call("POST", "/follow-up-roster/remove", JSONObject().put("customerId", customerId)) }
-    fun timeline(): JSONArray = call("GET", "/timeline").getJSONArray("data")
-    fun responseTime(): JSONObject = call("GET", "/response-time").getJSONObject("data")
+    private fun scopedPath(path: String, scope: TaskScope) = if (scope.query.isEmpty()) path else "$path?${scope.query.removePrefix("&")}"
+    fun timeline(scope: TaskScope = TaskScope("consultor")): JSONArray = call("GET", scopedPath("/timeline", scope)).getJSONArray("data")
+    fun responseTime(scope: TaskScope = TaskScope("consultor")): JSONObject = call("GET", scopedPath("/response-time", scope)).getJSONObject("data")
+    fun consultantSummaries(role: String): List<ConsultantSummary> {
+        val path = "/company/consultant-summaries" + if (role == "empresa") "?scope=team" else ""
+        val data = call("GET", path).getJSONArray("data")
+        return (0 until data.length()).map { data.getJSONObject(it) }.map {
+            ConsultantSummary(it.getString("id"), it.optString("name"), it.optInt("tasksOverdue"), it.optInt("activeCustomers"))
+        }
+    }
+    fun companies(): List<TenantOption> {
+        val data = call("GET", "/auth/companies").getJSONArray("data")
+        return (0 until data.length()).map { data.getJSONObject(it) }.map { TenantOption(it.getString("tenantId"), it.optString("name")) }
+    }
+    fun switchTenant(tenantId: String): Pair<JSONObject, JSONObject> {
+        val data = call("POST", "/auth/switch-tenant", JSONObject().put("tenantId", tenantId)).getJSONObject("data")
+        return data.getJSONObject("user") to data.getJSONObject("tokens")
+    }
     fun customer(id: String): JSONObject = call("GET", "/customers/${enc(id)}").getJSONObject("data")
     fun searchCustomers(search: String): List<TaskCustomerOption> {
         val query = if (search.isBlank()) "" else "&search=${enc(search.trim())}"
@@ -124,7 +143,9 @@ internal class TaskRepository(
     }
     fun consultantName(id: String): String = call("GET", "/consultants/${enc(id)}").getJSONObject("data").getString("name")
     fun messages(id: String): JSONArray = call("GET", "/customers/${enc(id)}/messages?limit=10").getJSONArray("data")
-    fun aiTracking(id: String, enabled: Boolean) { call("PATCH", "/customers/${enc(id)}/ai-tracking", JSONObject().put("aiEnabled", enabled)) }
+    fun aiTracking(id: String, enabled: Boolean): Boolean =
+        call("PATCH", "/customers/${enc(id)}/ai-tracking", JSONObject().put("aiEnabled", enabled))
+            .getJSONObject("data").getBoolean("aiEnabled")
 
     internal fun authenticatedJson(method: String, path: String, body: JSONObject? = null): JSONObject = call(method, path, body)
 

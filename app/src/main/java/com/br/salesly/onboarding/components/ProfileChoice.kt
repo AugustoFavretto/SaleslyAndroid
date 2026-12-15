@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ProfileChoice(value: String, title: String, detail: String, draft: SignupDraft) {
     val selected = draft.profile == value
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).border(if (selected) 2.dp else 1.dp, if (selected) Green else Line, RoundedCornerShape(18.dp)).clickable { draft.profile = value; draft.save() }.padding(15.dp).heightIn(min = 50.dp).semantics { contentDescription = "$title, $detail, ${if (selected) "selecionado" else "não selecionado"}" }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Canvas).border(if (selected) 2.dp else 1.dp, if (selected) Green else Line, RoundedCornerShape(18.dp)).clickable { draft.profile = value; draft.save() }.padding(15.dp).heightIn(min = 50.dp).semantics { contentDescription = "$title, $detail, ${if (selected) "selecionado" else "não selecionado"}" }, verticalAlignment = Alignment.CenterVertically) {
         Text(if (value == "consultor") "◉" else "◎", color = Green, fontSize = 26.sp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) { Text(title, color = Ink, fontWeight = FontWeight.Bold); Text(detail, color = Muted, fontSize = 13.sp) }

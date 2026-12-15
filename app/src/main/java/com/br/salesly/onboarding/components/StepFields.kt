@@ -12,13 +12,13 @@ import androidx.compose.ui.unit.dp
 internal fun StepFields(step: Int, draft: SignupDraft) {
     when (step) {
         0 -> SignupInput("Nome", "Seu nome", draft.name, { draft.name = it; draft.save() }, KeyboardType.Text, draft.errorField == "name")
-        1 -> PhoneInput(draft)
-        2 -> SignupInput("E-mail", "voce@exemplo.com", draft.email, { draft.email = it; draft.save() }, KeyboardType.Email, draft.errorField == "email")
-        3 -> SignupInput("Senha", "Pelo menos 8 caracteres", draft.password, { draft.password = it }, KeyboardType.Password, draft.errorField == "password", true)
-        else -> {
-            ProfileChoice("consultor", "Só eu", "Minhas conversas e tarefas", draft)
+        1 -> SignupInput("Seu e-mail", "voce@exemplo.com", draft.email, { draft.email = it; draft.save() }, KeyboardType.Email, draft.errorField == "email")
+        2 -> PhoneInput(draft)
+        3 -> {
+            ProfileChoice("consultor", "Só para mim", "Meus próprios clientes e tarefas · Plano Consultor", draft)
             Spacer(Modifier.height(12.dp))
-            ProfileChoice("empresa", "Minha equipe", "Vendedores e acompanhamento do time", draft)
+            ProfileChoice("empresa", "Para gerenciar um time", "Vendedores e tarefas da equipe · Plano Empresa", draft)
         }
+        else -> SignupInput("Sua senha", "Senha", draft.password, { draft.password = it }, KeyboardType.Password, draft.errorField == "password", true)
     }
 }

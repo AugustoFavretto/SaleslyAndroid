@@ -84,7 +84,7 @@ internal fun NativeTasksScreen(
           Box(Modifier.fillMaxSize().padding(insets)) {
             NavHost(navController, startDestination = "list", modifier = Modifier.fillMaxSize()) {
                 composable("list") {
-                    TaskListContent(state, viewModel, userName, companyName, onWeb, onExternal)
+                    TaskListContent(state, viewModel, userName, companyName, role, onWeb, onExternal)
                 }
                 composable("detail/{id}") {
                     Column {
@@ -97,7 +97,7 @@ internal fun NativeTasksScreen(
                         if (state.selected == null) {
                             if (state.loading) CircularProgressIndicator(Modifier.padding(24.dp))
                             state.error?.let { ErrorRow(it) { viewModel.openDetail(navController.currentBackStackEntry?.arguments?.getString("id").orEmpty()) } }
-                        } else TaskDetailContent(state, viewModel, onWeb, onExternal)
+                        } else TaskDetailContent(state, viewModel, onExternal)
                     }
                 }
             }

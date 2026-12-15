@@ -5,7 +5,7 @@
 - Ícones de launcher adaptativo, redondo, monocromático e variantes por densidade, derivados de `design/salesly-logo-source.png`.
 - Ícone da Play Store 512 × 512 RGBA e feature graphic 1024 × 500 RGB em `publishing/`.
 - Screenshot real do login em 1080 × 1920 como rascunho. Ele não substitui imagens da experiência autenticada.
-- `targetSdk` 36, `versionCode` 2 e `versionName` 1.1 no módulo Android. O código 1 já foi enviado ao teste interno.
+- `targetSdk` 36, `versionCode` 3 e `versionName` 1.2 no módulo Android. O código 1 já foi enviado ao teste interno.
 - Build debug e AAB release verificados; a configuração de assinatura também foi testada com uma chave temporária descartada. O AAB gerado sem as variáveis de assinatura é **não assinado** e não pode ser enviado à Play Store.
 - Configuração de assinatura de upload por variáveis de ambiente, sem guardar chaves ou senhas no repositório.
 

@@ -9,13 +9,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun MainButton(title: String, busy: Boolean = false, action: () -> Unit) {
-    Button(onClick = action, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+    Button(onClick = action, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Canvas)) {
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Canvas, strokeWidth = 2.dp)
         Spacer(Modifier.width(8.dp))
-        Text(title, fontWeight = FontWeight.Bold)
-        if (!busy) Text("  →", fontWeight = FontWeight.Bold)
+        Text(title, fontWeight = FontWeight.Bold, fontSize = if (title.length > 20) 13.sp else 16.sp)
+        if (!busy && title.length <= 20) Text("  →", fontWeight = FontWeight.Bold)
     }
 }

@@ -22,9 +22,10 @@ class NativeTaskMenuTest {
         assertFalse("/app/suggestions" in paths)
     }
 
-    @Test fun otherRolesNeverReceiveNativeMenu() {
-        assertTrue(NativeTaskMenu.items("master", "ordinary").isEmpty())
-        assertTrue(NativeTaskMenu.items("empresa", "ordinary").isEmpty())
+    @Test fun companyRolesKeepTheirPanelsAndTasks() {
+        assertTrue(NativeTaskMenu.items("master", "ordinary").any { it.path == "/app/company-home" })
+        assertTrue(NativeTaskMenu.items("empresa", "ordinary").any { it.path == "/app/team-home" })
+        assertTrue(NativeTaskMenu.items("master", "ordinary").any { it.path == "/app/tasks" })
     }
 
     @Test fun subscriptionsUsesSameConsultantAllowlistAsWeb() {

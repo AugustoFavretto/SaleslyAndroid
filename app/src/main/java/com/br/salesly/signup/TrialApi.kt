@@ -49,8 +49,8 @@ object TrialApi {
             val code = json?.optString("code").orEmpty()
             val validation = if (status == 422) json?.optJSONObject("data") else null
             val field = when {
-                status == 409 && (code == "PHONE_EXISTS" || message.contains("telefone", true)) -> "phone"
-                status == 409 && (code == "ACCOUNT_EXISTS" || message.contains("e-mail", true)) -> "email"
+                status == 409 && (code == "PHONE_EXISTS" || message.contains("telefone", true) || message.contains("phone", true)) -> "phone"
+                status == 409 && (code == "ACCOUNT_EXISTS" || code == "EMAIL_EXISTS" || message.contains("e-mail", true) || message.contains("email", true)) -> "email"
                 status == 422 -> validation?.keys()?.asSequence()?.firstOrNull { it in setOf("name", "phone", "email", "password", "profile") }
                 else -> null
             }

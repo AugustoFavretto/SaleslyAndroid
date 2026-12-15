@@ -26,6 +26,16 @@ class TaskCustomerGroupTest {
         assertNull(base.copy(channel = "whatsapp", customerPhone = null).whatsAppUrl)
     }
 
+    @Test fun teamGroupsSeparateConsultantsWithTheSameCustomer() {
+        val groups = groupTasksByCustomer(listOf(
+            task("a", "client", "Ana").copy(consultantId = "one"),
+            task("b", "client", "Ana").copy(consultantId = "two")
+        ), byConsultant = true)
+        assertEquals(2, groups.size)
+        assertEquals(listOf("a"), groups[0].tasks.map { it.id })
+        assertEquals(listOf("b"), groups[1].tasks.map { it.id })
+    }
+
     private fun task(id: String, customerId: String?, customerName: String) = TaskItem(
         id = id, customerId = customerId, customerName = customerName, consultantId = "consultant",
         reason = "Contato", dueAt = "2026-11-27T12:00:00Z", createdAt = "2026-11-26T12:00:00Z",

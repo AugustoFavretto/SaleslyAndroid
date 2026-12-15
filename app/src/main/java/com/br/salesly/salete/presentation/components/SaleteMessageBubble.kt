@@ -3,7 +3,9 @@ package com.br.salesly.salete.presentation.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -39,10 +41,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun SaleteMessageBubble(message: SaleteMessage, usedActions: Set<String>, onAction: (String, String, String?) -> Unit) {
+internal fun SaleteMessageBubble(message: SaleteMessage, usedActions: Set<String>, usedQuickReplies: Set<String>,
+                                 canSend: Boolean, onAction: (String, String, String?) -> Unit,
+                                 onQuickReply: (String, String) -> Unit) {
     val outgoing = message.role == "user"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-        Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Surface(shape = RoundedCornerShape(20.dp, 20.dp, if (outgoing) 6.dp else 20.dp, if (outgoing) 20.dp else 6.dp),
                 color = if (outgoing) SaletePalette.outgoing() else SaletePalette.card(),
@@ -73,23 +77,39 @@ internal fun SaleteMessageBubble(message: SaleteMessage, usedActions: Set<String
                     }
                 }
             }
-            if (!outgoing) message.reply?.let { reply ->
-                val cards = reply.optJSONArray("cards") ?: reply.optJSONArray("items")
-                if (cards != null) (0 until cards.length()).forEach { index ->
-                    cards.optJSONObject(index)?.let { card -> SaleteReplyCard(card, message.id, usedActions, onAction) }
-                }
-                val actions = reply.optJSONArray("buttons") ?: reply.optJSONArray("actions")
-                    ?: reply.optJSONArray("quick_replies")
-                if (actions != null) (0 until actions.length()).forEach { index ->
-                    actions.optJSONObject(index)?.let { action -> SaleteActionButton(action, message.id, usedActions, onAction) }
-                }
-            }
             val time = runCatching { Instant.parse(message.createdAt).atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrDefault("")
             val metadata = listOf(time, when (message.status) { "sending" -> "Enviando"; "processing" -> "Processando"; "failed" -> "Falhou"; else -> "" })
                 .filter(String::isNotBlank).joinToString(" · ")
             if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium, color = SaletePalette.muted())
+            if (!outgoing) message.reply?.let { reply ->
+                val cards = reply.optJSONArray("cards") ?: reply.optJSONArray("items")
+                if (cards != null) (0 until cards.length()).forEach { index ->
+                    cards.optJSONObject(index)?.let { card -> SaleteReplyCard(card, message.id, usedActions, onAction) }
+                }
+                val actions = reply.optJSONArray("buttons") ?: reply.optJSONArray("actions")
+                if (actions != null) (0 until actions.length()).forEach { index ->
+                    actions.optJSONObject(index)?.let { action -> SaleteActionButton(action, message.id, usedActions, onAction) }
+                }
+                val quickReplies = saleteQuickReplies(reply)
+                if (message.id !in usedQuickReplies && quickReplies.isNotEmpty()) {
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(end = 8.dp)) {
+                        items(quickReplies.size) { index ->
+                            val answer = quickReplies[index]
+                            OutlinedButton(onClick = { onQuickReply(message.id, answer) }, enabled = canSend,
+                                shape = RoundedCornerShape(24.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = SaletePalette.card(), contentColor = Color(0xFF176B3E)),
+                                border = BorderStroke(1.dp, SaletePalette.green.copy(alpha = .25f)),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text(answer, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

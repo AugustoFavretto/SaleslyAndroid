@@ -30,4 +30,9 @@ class SaletePresentationFormatTest {
         assertTrue(saletePrimaryAction("Enviar", null))
         assertTrue(saletePrimaryAction("Confirmar", null))
     }
+
+    @Test fun readsQuickRepliesAsMessageText() {
+        val reply = JSONObject("""{"quick_replies":["Avisar um dia antes",{"label":"Já paguei","text":"valor interno"},{"text":"Ligar às 14h"}]}""")
+        assertEquals(listOf("Avisar um dia antes", "Já paguei", "Ligar às 14h"), saleteQuickReplies(reply))
+    }
 }

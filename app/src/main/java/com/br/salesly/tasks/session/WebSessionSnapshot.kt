@@ -20,7 +20,7 @@ internal class WebSessionSnapshot(val user: JSONObject, val tokens: JSONObject) 
             val json = JSONObject(encoded)
             val user = json.getJSONObject("user")
             val tokens = json.getJSONObject("tokens")
-            if (user.optString("role") !in setOf("consultor", "gestor") ||
+            if (user.optString("role") !in setOf("admin_global", "master", "owner", "empresa", "gestor", "consultor", "individual") ||
                 user.optString("id").isBlank() || tokens.optString("accessToken").isBlank() ||
                 tokens.optString("refreshToken").isBlank()) return null
             WebSessionSnapshot(user, tokens)

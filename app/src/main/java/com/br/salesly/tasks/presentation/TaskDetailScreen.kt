@@ -25,7 +25,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onWeb: (String) -> Unit, onExternal: (String) -> Unit) {
+internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onExternal: (String) -> Unit) {
     val task = state.selected ?: return
     val channel = when (task.channel) { "instagram" -> "Instagram"; "messenger" -> "Messenger"; else -> "WhatsApp" }
     val channelLink = when (task.channel) {
@@ -45,8 +45,10 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onWeb: (St
 
     Column(Modifier.fillMaxSize().background(colors.background).verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TaskDetailSummary(task, state.busy,
-            onCustomer = { task.customerId?.let { onWeb("/app/customers/$it") } },
+        TaskDetailSummary(task, state.busy, state.aiEnabled,
+            listeningBusy = state.aiTrackingBusy,
+            listeningAvailable = !state.privateConversation && !state.conversationLoading,
+            onToggleListening = vm::toggleAiTracking,
             onComplete = vm::complete, onReschedule = { rescheduling = true }, onCalendar = { calendarConfirm = true })
         state.error?.let { ErrorRow(it) { vm.openDetail(task.id) } }
         state.consultantNameError?.let { ErrorRow(it, vm::retryConsultantName) }

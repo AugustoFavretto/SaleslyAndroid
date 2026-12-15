@@ -26,30 +26,43 @@ import java.util.Locale
 import com.br.salesly.tasks.presentation.components.*
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: String, companyName: String,
+internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: String, companyName: String, role: String,
     onWeb: (String) -> Unit, onExternal: (String) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
-    var confirmTask by remember { mutableStateOf<TaskItem?>(null) }
     val requestToggle: (TaskItem) -> Unit = { task ->
-        if (!task.done && task.consultantId != state.myConsultantId) confirmTask = task
+        if (task.consultantId != state.myConsultantId) onWeb("${if (role == "empresa") "/app/team-home/tasks" else "/app/tasks"}/${java.net.URLEncoder.encode(task.id, "UTF-8")}")
         else vm.toggleTaskFromList(task)
+    }
+    val openTask: (String) -> Unit = { id ->
+        val task = state.items.firstOrNull { it.id == id } ?: state.overduePreview.firstOrNull { it.id == id }
+        if (task != null && task.consultantId != state.myConsultantId)
+            onWeb("${if (role == "empresa") "/app/team-home/tasks" else "/app/tasks"}/${java.net.URLEncoder.encode(id, "UTF-8")}")
+        else vm.openDetail(id)
     }
     val visible = remember(state.items, search) {
         if (search.isBlank()) state.items else state.items.filter {
             it.reason.contains(search, ignoreCase = true) || it.customerName.contains(search, ignoreCase = true)
         }
     }
-    val groups = remember(visible) { groupTasksByCustomer(visible) }
-    val overdueGroups = remember(state.overduePreview) { groupTasksByCustomer(state.overduePreview) }
+    val byConsultant = state.scopeSelection == "team"
+    val groups = remember(visible, byConsultant, state.consultants) { groupTasksByCustomer(visible, byConsultant).map { group ->
+        if (!byConsultant) group else group.copy(name = "${state.consultants.firstOrNull { it.id == group.tasks.first().consultantId }?.name ?: "Consultor"} · ${group.name}")
+    } }
+    val overdueGroups = remember(state.overduePreview, byConsultant, state.consultants) { groupTasksByCustomer(state.overduePreview, byConsultant).map { group ->
+        if (!byConsultant) group else group.copy(name = "${state.consultants.firstOrNull { it.id == group.tasks.first().consultantId }?.name ?: "Consultor"} · ${group.name}")
+    } }
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = vm::refreshFromSwipe, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp)) {
                 item { ListBlock { TasksBrandHeader(userName) } }
-                item { ListBlock { TasksTitleBar(companyName, searching, onSearch = { searching = !searching; if (!searching) search = "" }, onSettings = { settings = true }) } }
+                item { ListBlock { TasksTitleBar(if (state.tenantLoading) "Carregando empresa…" else companyName, searching, onSearch = { searching = !searching; if (!searching) search = "" }, onSettings = { settings = true }) } }
+                if (role == "empresa" || role == "master") item { ListBlock {
+                    TaskScopeSelectors(state, role, userName, companyName, vm)
+                } }
                 if (searching) item {
                     ListBlock { OutlinedTextField(search, { search = it }, label = { Text("Buscar nas tarefas carregadas") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 }
@@ -72,12 +85,12 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
                         item { ListBlock { TaskSectionHeading(heading, "$todayCount ${if (todayCount == 1) "tarefa" else "tarefas"}") } }
                     }
                     groups.forEach { group ->
-                        stickyHeader(key = "customer-${group.id}") {
+                        stickyHeader(key = "customer-${group.tasks.first().consultantId}-${group.id}") {
                             TaskCustomerHeader(group) { id -> onWeb("/app/customers/$id") }
                         }
-                        item(key = "group-${group.id}") {
+                        item(key = "group-${group.tasks.first().consultantId}-${group.id}") {
                             TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onWhatsApp = onExternal,
-                                onToggle = requestToggle, onTask = vm::openDetail)
+                                onToggle = requestToggle, onTask = openTask)
                         }
                     }
                     if (state.page < state.totalPages) item { ListBlock {
@@ -91,12 +104,12 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
                             }
                         }
                         overdueGroups.forEach { group ->
-                            stickyHeader(key = "overdue-customer-${group.id}") {
+                            stickyHeader(key = "overdue-customer-${group.tasks.first().consultantId}-${group.id}") {
                                 TaskCustomerHeader(group) { id -> onWeb("/app/customers/$id") }
                             }
-                            item(key = "overdue-group-${group.id}") {
+                            item(key = "overdue-group-${group.tasks.first().consultantId}-${group.id}") {
                                 TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onWhatsApp = onExternal,
-                                    onToggle = requestToggle, onTask = vm::openDetail)
+                                    onToggle = requestToggle, onTask = openTask)
                             }
                         }
                     }
@@ -111,16 +124,6 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
                 Icon(Icons.Outlined.Add, contentDescription = "Criar tarefa", modifier = Modifier.size(32.dp))
             }
         }
-    }
-    confirmTask?.let { task ->
-        AlertDialog(onDismissRequest = { confirmTask = null },
-            title = { Text("Concluir tarefa de outro consultor?") },
-            text = { Text("Você está concluindo uma tarefa atribuída a outro consultor: ${task.reason}") },
-            confirmButton = { TextButton(onClick = {
-                confirmTask = null
-                vm.toggleTaskFromList(task, confirmedOtherConsultant = true)
-            }) { Text("Concluir tarefa") } },
-            dismissButton = { TextButton(onClick = { confirmTask = null }) { Text("Cancelar") } })
     }
     if (settings) TasksFilterSheet(state, vm, onDismiss = { settings = false })
     if (creating) NewTaskSheet(state, vm, onDismiss = { creating = false })

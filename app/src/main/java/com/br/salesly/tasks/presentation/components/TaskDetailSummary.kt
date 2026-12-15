@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -16,10 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.br.salesly.tasks.domain.TaskItem
 
 @Composable
-internal fun TaskDetailSummary(task: TaskItem, busy: Boolean, onCustomer: () -> Unit, onComplete: () -> Unit,
+internal fun TaskDetailSummary(task: TaskItem, busy: Boolean, aiEnabled: Boolean?,
+                                listeningBusy: Boolean, listeningAvailable: Boolean,
+                                onToggleListening: () -> Unit, onComplete: () -> Unit,
                                 onReschedule: () -> Unit, onCalendar: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -36,8 +40,22 @@ internal fun TaskDetailSummary(task: TaskItem, busy: Boolean, onCustomer: () -> 
                     style = MaterialTheme.typography.bodySmall,
                     color = if (task.overdue) colors.error else colors.onSurfaceVariant)
             }
-            if (task.customerId != null) IconButton(onClick = onCustomer, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Abrir cliente", tint = SaleslyGreen)
+            if (task.customerId != null) {
+                val listening = aiEnabled ?: true
+                val canToggle = aiEnabled != null && listeningAvailable && !busy && !listeningBusy
+                TextButton(onClick = onToggleListening,
+                    enabled = canToggle,
+                    modifier = Modifier.background(Color(0xFFE4F4EC), CircleShape).heightIn(min = 36.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp)) {
+                    Icon(if (listening) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = null, modifier = Modifier.size(16.dp),
+                        tint = if (canToggle) SaleslyGreen else colors.onSurfaceVariant)
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (listening) "Parar de escutar" else "Voltar a escutar",
+                        color = if (canToggle) SaleslyGreen else colors.onSurfaceVariant,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
         Text(task.reason, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)

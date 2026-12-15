@@ -41,6 +41,7 @@ import androidx.webkit.WebViewFeature
 import com.google.firebase.messaging.FirebaseMessaging
 import com.br.salesly.onboarding.SignupDraft
 import com.br.salesly.onboarding.SaleslyNativeFlow
+import com.br.salesly.onboarding.ConnectionsScreen
 import com.br.salesly.signup.TrialSession
 import com.br.salesly.push.PushInstallation
 import com.br.salesly.push.OverdueTaskOpen
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private var taskViewModel: TasksViewModel? = null
     private var saleteViewModel: SaleteViewModel? = null
     private var nativeSection by mutableStateOf("tasks")
+    private var nativeIdentityVersion by mutableStateOf(0)
     private var saleteReturnToWeb = false
     private var nativeSessionReady = false
     private var webUserMatches = false
@@ -137,24 +139,33 @@ class MainActivity : AppCompatActivity() {
         if (flowPrefs.getBoolean("onboarding_completed", false) &&
             !flowPrefs.getBoolean("signup_pending", false)) {
             entryResolved = true
-            nativeScreen = "web"
+            nativeScreen = if (flowPrefs.getBoolean("connections_pending", false) && taskSession.read() != null) "connections" else "web"
         }
         updateNativeVisibility()
         nativeFlow.setContent {
-            if (nativeScreen == "onboarding" || nativeScreen == "signup") {
+            if (nativeScreen == "connections") {
+                ConnectionsScreen(taskRepository) {
+                    val saved = taskSession.read()
+                    if (saved != null) {
+                        flowPrefs.edit().putBoolean("connections_pending", false).apply()
+                        installSession(TrialSession(saved.first, saved.second))
+                    }
+                }
+            } else if (nativeScreen == "onboarding" || nativeScreen == "signup") {
                 SaleslyNativeFlow(draft, nativeScreen == "signup",
                     onWeb = {
                         flowPrefs.edit().putBoolean("onboarding_completed", true).apply()
                         openWebLogin()
                     },
                     onStartSignup = {
+                        draft.step = 0
+                        draft.save()
                         flowPrefs.edit().putBoolean("onboarding_completed", true).putBoolean("signup_pending", true).apply()
                         nativeScreen = "signup"
                         updateNativeVisibility()
                     },
                     onExitSignup = {
-                        draft.password = ""
-                        nativeScreen = "web"
+                        nativeScreen = "onboarding"
                         updateNativeVisibility()
                     },
                     onLogin = {
@@ -164,12 +175,15 @@ class MainActivity : AppCompatActivity() {
                         openWebLogin()
                     },
                     onSuccess = { session ->
-                        flowPrefs.edit().putBoolean("signup_pending", false).putBoolean("onboarding_completed", true).apply()
-                        installSession(session)
+                        flowPrefs.edit().putBoolean("signup_pending", false).putBoolean("onboarding_completed", true).putBoolean("connections_pending", true).apply()
+                        taskSession.save(session.user, session.tokens)
+                        nativeScreen = "connections"
+                        updateNativeVisibility()
                     }
                 )
             } else if (nativeScreen == "tasks") {
                 taskViewModel?.let { vm ->
+                    @Suppress("UNUSED_VARIABLE") val identityVersion = nativeIdentityVersion
                     val user = taskSession.read()?.first
                     NativeTasksScreen(vm,
                     saleteViewModel = saleteViewModel ?: SaleteViewModel(SaleteRepository(taskRepository)).also { saleteViewModel = it },
@@ -229,9 +243,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (nativeScreen == "signup") {
-                    draft.password = ""
                     if (draft.step > 0) { draft.step--; draft.save() }
-                    else { nativeScreen = "web"; updateNativeVisibility() }
+                    else { nativeScreen = "onboarding"; updateNativeVisibility() }
                     return
                 }
                 if (nativeScreen == "onboarding") { finish(); return }
@@ -344,6 +357,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (nativeScreen == "web" && isInternal(Uri.parse(url)) && Uri.parse(url).path == "/cadastro") startNativeSignup()
                 checkWebIdentity(url)
                 if (Uri.parse(url).path?.startsWith("/app/") == true) importWebSession()
                 // React Router changes /mobile to /login or /app without a new page load.
@@ -461,6 +475,7 @@ class MainActivity : AppCompatActivity() {
             updateWebNavigation()
             if (webUserMatches) openPendingOverdueTask()
             onChecked?.invoke()
+            if (webUserMatches) openCurrentWebTaskRoute()
         }
     }
 
@@ -488,7 +503,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openNativeTask(request: NativeTaskRequest, returnToWeb: Boolean = hasWebContextForTasks()): Boolean {
         val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
-        val vm = taskViewModel ?: TasksViewModel(taskRepository, consultantId).also { taskViewModel = it }
+        val vm = taskViewModel ?: createTasksViewModel()
         nativeTasksReturnToWeb = returnToWeb
         nativeSection = "tasks"
         nativeScreen = "tasks"
@@ -497,13 +512,36 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun createTasksViewModel(): TasksViewModel {
+        val user = taskSession.read()?.first ?: JSONObject()
+        return TasksViewModel(taskRepository, user.optString("consultantId"), user.optString("role"), user.optString("tenantId")) { nextUser, nextTokens, done ->
+            if (webView.url?.let { isInternal(Uri.parse(it)) } != true) {
+                done(false)
+            } else {
+                val script = "(function(){try{if(location.origin!=='https://salesly.com.br')return false;localStorage.setItem('salesly:user',${JSONObject.quote(nextUser.toString())});localStorage.setItem('salesly:tokens',${JSONObject.quote(nextTokens.toString())});return true}catch(e){return false}})()"
+                webView.evaluateJavascript(script) { result ->
+                    if (result == "true") {
+                        taskSession.save(nextUser, nextTokens)
+                        nativeIdentityVersion++
+                        identityCheck++
+                        nativeSessionReady = true
+                        webUserMatches = true
+                        resetSaleteSession()
+                        webView.loadUrl("https://salesly.com.br/app/company-home")
+                        done(true)
+                    } else done(false)
+                }
+            }
+        }.also { taskViewModel = it; it.loadSelectors() }
+    }
+
     private fun openNativeSalete(): Boolean {
         if (!nativeSessionReady || !webUserMatches || !taskSession.eligible()) {
             importWebSession()
             return false
         }
         val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
-        if (taskViewModel == null) taskViewModel = TasksViewModel(taskRepository, consultantId)
+        if (taskViewModel == null) createTasksViewModel()
         nativeTasksReturnToWeb = hasWebContextForTasks()
         saleteReturnToWeb = true
         nativeSection = "salete"
@@ -589,6 +627,7 @@ class MainActivity : AppCompatActivity() {
                                 // entry without sending an ACK after the protocol deadline.
                                 else openNativeTask(pending.first)
                             }
+                            openCurrentWebTaskRoute()
                         } else {
                             taskSession.clear()
                             taskViewModel = null
@@ -619,8 +658,7 @@ class MainActivity : AppCompatActivity() {
     private fun openPendingTaskDeepLink(): Boolean {
         val path = pendingTaskDeepLink ?: return false
         if (!entryResolved || !nativeSessionReady || !webUserMatches) return false
-        val role = taskSession.read()?.first?.optString("role") ?: return false
-        if (role != "consultor" && role != "gestor") {
+        if (!taskSession.eligible()) {
             pendingTaskDeepLink = null
             return false
         }
@@ -629,6 +667,14 @@ class MainActivity : AppCompatActivity() {
         if (opened)
             pendingTaskDeepLink = null
         return opened
+    }
+
+    private fun openCurrentWebTaskRoute(): Boolean {
+        if (nativeScreen != "web" || !nativeSessionReady || !webUserMatches || !taskSession.eligible())
+            return false
+        val path = webView.url?.let(Uri::parse)?.let(::taskDeepLink) ?: return false
+        val taskId = path.removePrefix("/app/tasks/").takeIf { path != "/app/tasks" }
+        return openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), taskId))
     }
 
     private fun synchronizeWebTokens(previousRefreshToken: String, updatedTokens: JSONObject) {
@@ -749,7 +795,9 @@ class MainActivity : AppCompatActivity() {
         if (uri.toString() == "about:blank") return
         val popup = activePopup ?: return
         activePopup = null // Consume the popup URL only once.
-        if (isInternal(uri)) {
+        if (isSignupDestination(uri)) {
+            startNativeSignup()
+        } else if (isInternal(uri)) {
             webView.loadUrl(uri.toString())
         } else {
             routeNavigation(uri)
@@ -762,6 +810,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Returns true when WebView must not load the URL itself. */
     private fun routeNavigation(uri: Uri): Boolean {
+        if (isSignupDestination(uri)) {
+            runOnUiThread { startNativeSignup() }
+            return true
+        }
         if (isInternal(uri)) return false
         when (uri.scheme?.lowercase()) {
             "https" -> {
@@ -779,6 +831,10 @@ class MainActivity : AppCompatActivity() {
     private fun isInternal(uri: Uri): Boolean =
         uri.scheme.equals("https", ignoreCase = true) &&
             uri.host.equals(host, ignoreCase = true)
+
+    private fun isSignupDestination(uri: Uri): Boolean = isInternal(uri) &&
+        (uri.path == "/cadastro" ||
+            (uri.path == "/" && uri.fragment == "planos" && webView.url?.let(Uri::parse)?.path == "/login"))
 
     private fun openWhatsApp(uri: Uri) {
         val link = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -927,7 +983,7 @@ class MainActivity : AppCompatActivity() {
                     overduePrefs.edit().remove("task_id").apply()
                     val consultantId = taskSession.read()?.first?.optString("consultantId")
                     if (consultantId != null) {
-                        val vm = taskViewModel ?: TasksViewModel(taskRepository, consultantId).also { taskViewModel = it }
+                        val vm = taskViewModel ?: createTasksViewModel()
                         nativeTasksReturnToWeb = hasWebContextForTasks()
                         vm.openLoadedDetail(task)
                         nativeScreen = "tasks"
@@ -961,10 +1017,25 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(loginUrl)
     }
 
+    private fun startNativeSignup() {
+        draft.step = 0
+        draft.save()
+        flowPrefs.edit().putBoolean("signup_pending", true).apply()
+        nativeScreen = "signup"
+        updateNativeVisibility()
+    }
+
     private fun updateNativeVisibility() {
+        val dark = nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "connections"
+        window.statusBarColor = if (dark) android.graphics.Color.rgb(16, 26, 34) else android.graphics.Color.WHITE
+        window.navigationBarColor = if (dark) android.graphics.Color.rgb(10, 13, 26) else android.graphics.Color.WHITE
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
         nativeFlow.visibility = if (nativeScreen == "web") View.GONE else View.VISIBLE
         resumeSignup.visibility = if (nativeScreen == "web" && flowPrefs.getBoolean("signup_pending", false)) View.VISIBLE else View.GONE
-        if (nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "tasks") {
+        if (nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "connections" || nativeScreen == "tasks") {
             loading.visibility = View.GONE
             error.visibility = View.GONE
         }

@@ -30,7 +30,9 @@ internal fun JSONObject.toTaskItem(): TaskItem {
             FollowUpNextStage(nextStage.optionalText("stageId"), nextStage.optionalText("title"),
                 nextStage.validPosition("day"), nextStage.optionalText("dueAt"),
                 nextStage.optBoolean("autoSend"), nextStage.optionalText("sendTime"))
-        }) })
+        }) },
+        customerAiEnabled = customer?.takeIf { it.has("aiEnabled") && !it.isNull("aiEnabled") }
+            ?.optBoolean("aiEnabled"))
 }
 
 private fun JSONObject.optionalText(key: String): String? = optString(key)

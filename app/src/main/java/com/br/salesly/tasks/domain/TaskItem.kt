@@ -10,7 +10,8 @@ internal data class TaskItem(
     val customerPhone: String?, val inFollowUp: Boolean, val suggestion: String?, val customerStatus: String?,
     val customerUsername: String?, val lastCustomerMsgAt: String?, val suggestionWasSent: Boolean,
     val followUpStageId: String? = null, val followUpStage: FollowUpStage? = null,
-    val isFollowUpWorkflow: Boolean? = null, val followUp: FollowUpRoster? = null
+    val isFollowUpWorkflow: Boolean? = null, val followUp: FollowUpRoster? = null,
+    val customerAiEnabled: Boolean? = null
 ) {
     val done get() = status == "done"
     val isFollowUpTask get() = followUpStageId != null

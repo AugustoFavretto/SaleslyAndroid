@@ -7,9 +7,11 @@ internal object NativeTaskMenu {
     )
 
     fun items(role: String, consultantId: String): List<NativeMenuItem> {
-        if (role != "consultor" && role != "gestor") return emptyList()
+        if (role !in setOf("admin_global", "master", "owner", "empresa", "gestor", "consultor", "individual")) return emptyList()
         return buildList {
             add(NativeMenuItem("Início", "/app/tasks"))
+            if (role == "empresa") add(NativeMenuItem("Minha equipe", "/app/team-home"))
+            if (role == "master") add(NativeMenuItem("Minha empresa", "/app/company-home"))
             add(NativeMenuItem("Clientes", "/app/customers"))
             if (role == "consultor") add(NativeMenuItem("Sugestões IA", "/app/suggestions"))
             add(NativeMenuItem("Agendadas", "/app/scheduled-messages"))

@@ -20,7 +20,8 @@ class WebSessionSnapshotTest {
 
     @Test fun acceptsOnlyEligibleCompleteSessions() {
         assertNotNull(WebSessionSnapshot.fromJavascriptResult(result()))
-        assertNull(WebSessionSnapshot.fromJavascriptResult(result("master")))
+        assertNotNull(WebSessionSnapshot.fromJavascriptResult(result("master")))
+        assertNotNull(WebSessionSnapshot.fromJavascriptResult(result("empresa")))
         assertNull(WebSessionSnapshot.fromJavascriptResult("null"))
         assertNull(WebSessionSnapshot.fromJavascriptResult(JSONObject.quote("{}")))
     }

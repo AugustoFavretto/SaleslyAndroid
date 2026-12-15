@@ -54,3 +54,15 @@ internal fun saletePrimaryAction(label: String, style: String?): Boolean {
     return label.startsWith("Enviar", true) || label.startsWith("Confirmar", true) ||
         label.startsWith("Concluir", true)
 }
+
+internal fun saleteQuickReplies(reply: JSONObject): List<String> {
+    val values = reply.optJSONArray("quick_replies") ?: return emptyList()
+    return (0 until values.length()).mapNotNull { index ->
+        when (val value = values.opt(index)) {
+            is String -> value
+            is JSONObject -> value.optString("label").takeIf(String::isNotBlank)
+                ?: value.optString("text").takeIf(String::isNotBlank)
+            else -> null
+        }?.trim()?.takeIf(String::isNotEmpty)
+    }.take(4)
+}
