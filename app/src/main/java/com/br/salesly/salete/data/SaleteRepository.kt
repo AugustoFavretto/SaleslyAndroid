@@ -28,4 +28,10 @@ internal class SaleteRepository(private val api: TaskRepository) {
         }
         return response.toSaleteResult(id, text, actionId, attachments, createdAt)
     }
+
+    fun status(id: String, text: String?, actionId: String?, files: List<TaskRepository.MultipartFile>,
+               createdAt: String): SaletePage =
+        api.authenticatedJson("GET", "/salete/chat/messages/$id")
+            .toSaleteResult(id, text, actionId,
+                files.map { SaleteAttachment(it.name, it.contentType, it.bytes.size.toLong()) }, createdAt)
 }

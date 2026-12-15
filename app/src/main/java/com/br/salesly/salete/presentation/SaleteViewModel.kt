@@ -95,7 +95,7 @@ internal class SaleteViewModel(private val repository: SaleteRepository) : ViewM
             if (message.files.any { it.contentType.startsWith("audio/") }) "audio" else "text",
             message.text, null, message.createdAt, "sending", message.actionId,
             message.files.map { SaleteAttachment(it.name, it.contentType, it.bytes.size.toLong()) })
-        mutable.update { it.copy(sending = true, sendError = null,
+        mutable.update { it.copy(sending = true, waitingForReply = true, sendError = null,
             usedActions = message.sourceAction?.let { key -> it.usedActions + key } ?: it.usedActions,
             messages = merge(it.messages.filterNot { item -> item.id == message.id }, listOf(preview))) }
         viewModelScope.launch {
@@ -119,7 +119,7 @@ internal class SaleteViewModel(private val repository: SaleteRepository) : ViewM
             repeat(40) {
                 delay(3000)
                 val result = runCatching { withContext(Dispatchers.IO) {
-                    repository.send(message.id, message.text, message.actionId, message.files, message.createdAt)
+                    repository.status(message.id, message.text, message.actionId, message.files, message.createdAt)
                 } }
                 if (!isActive) return@launch
                 if (result.isSuccess) {

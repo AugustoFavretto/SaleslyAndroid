@@ -45,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -193,7 +195,8 @@ internal fun SaleteScreen(viewModel: SaleteViewModel, onClose: () -> Unit) {
             items(state.messages, key = { it.id }) { message ->
                 SaleteMessageBubble(message, state.usedActions, viewModel::sendAction)
             }
-            if (state.waitingForReply) item { Text("Salete está preparando a resposta…",
+            if (state.waitingForReply) item { Text("●  ●  ●",
+                modifier = Modifier.semantics { contentDescription = "Salete está preparando a resposta" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             state.error?.let { error -> item { Column {
                 Text(error, color = MaterialTheme.colorScheme.error)
