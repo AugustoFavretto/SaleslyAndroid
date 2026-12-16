@@ -4,6 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.StartOffsetType
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -41,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +74,7 @@ import com.br.salesly.salete.data.readSaleteAttachment
 import com.br.salesly.salete.presentation.components.SaleteComposer
 import com.br.salesly.salete.presentation.components.SaleteMessageBubble
 import com.br.salesly.salete.presentation.components.SaletePalette
+import com.br.salesly.salete.presentation.components.saleteActionLabel
 import com.br.salesly.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +95,7 @@ internal fun SaleteScreen(viewModel: SaleteViewModel, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val blurredMessages = rememberGraphicsLayer()
     var previousMessageCount by remember { mutableIntStateOf(0) }
+    var lastScrolledOutgoingId by remember { mutableStateOf<String?>(null) }
     var composerHeightPx by remember { mutableIntStateOf(0) }
     var screenHeightPx by remember { mutableIntStateOf(0) }
     val composerInset = maxOf(92.dp, with(LocalDensity.current) { composerHeightPx.toDp() })
@@ -133,13 +142,20 @@ internal fun SaleteScreen(viewModel: SaleteViewModel, onClose: () -> Unit) {
             if (recordingSeconds >= 60) finishRecording()
         }
     }
-    LaunchedEffect(state.messages.size, state.waitingForReply) {
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.waitingForReply, composerInset) {
         val visibleLast = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
         val nearEnd = previousMessageCount == 0 || visibleLast == null || visibleLast >= previousMessageCount - 2
-        val userSent = state.messages.lastOrNull()?.let { it.role == "user" && it.status == "sending" } == true
+        val outgoingId = state.messages.lastOrNull { it.role == "user" }?.id
+        val userSent = outgoingId != null && outgoingId != lastScrolledOutgoingId
         previousMessageCount = state.messages.size
-        if (state.messages.isNotEmpty() && (nearEnd || userSent))
-            listState.animateScrollToItem(state.messages.size - 1 + if (state.waitingForReply) 1 else 0, 10000)
+        if (state.messages.isNotEmpty() && (nearEnd || userSent)) {
+            withFrameNanos { }
+            val lastIndex = listState.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) {
+                listState.animateScrollToItem(lastIndex, 10000)
+                if (userSent) lastScrolledOutgoingId = outgoingId
+            }
+        }
     }
     DisposableEffect(recorder) { onDispose { recorder.cancel() } }
 
@@ -195,12 +211,10 @@ internal fun SaleteScreen(viewModel: SaleteViewModel, onClose: () -> Unit) {
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 132.dp, bottom = composerInset + 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(state.messages, key = { it.id }) { message ->
-                SaleteMessageBubble(message, state.usedActions, state.usedQuickReplies,
+                SaleteMessageBubble(message, saleteActionLabel(state.messages, message), state.usedActions, state.usedQuickReplies,
                     !state.sending && !state.waitingForReply, viewModel::sendAction, viewModel::sendQuickReply)
             }
-            if (state.waitingForReply) item { Text("●  ●  ●",
-                modifier = Modifier.semantics { contentDescription = "Salete está preparando a resposta" },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (state.waitingForReply) item { SaleteTypingIndicator() }
             state.error?.let { error -> item { Column {
                 Text(error, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = viewModel::refresh) { Text("Tentar novamente") }
@@ -275,5 +289,32 @@ internal fun SaleteScreen(viewModel: SaleteViewModel, onClose: () -> Unit) {
             onAttach = { attachmentsPicker.launch(arrayOf("image/*", "application/pdf")) },
             onRemoveAttachment = viewModel::removeAttachment,
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { composerHeightPx = it.height })
+    }
+}
+
+@Composable
+private fun SaleteTypingIndicator() {
+    val transition = rememberInfiniteTransition(label = "Salete digitando")
+    Surface(shape = RoundedCornerShape(17.dp), color = SaletePalette.card(),
+        border = BorderStroke(1.dp, SaletePalette.border()),
+        modifier = Modifier.width(70.dp).semantics { contentDescription = "Salete está preparando a resposta" }) {
+        Row(Modifier.height(42.dp).fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            repeat(3) { index ->
+                val scale by transition.animateFloat(1f, 1f,
+                    infiniteRepeatable(keyframes {
+                        durationMillis = 900
+                        1f at 0
+                        1.35f at 300
+                        1f at 600
+                        1f at 900
+                    }, initialStartOffset = StartOffset(index * 150, StartOffsetType.Delay)),
+                    label = "Bolinha ${index + 1}")
+                Box(Modifier.padding(horizontal = 3.dp).size(7.dp)
+                    .graphicsLayer(scaleX = scale, scaleY = scale,
+                        alpha = .45f + (scale - 1f) * 1.3f)
+                    .background(SaletePalette.muted(), CircleShape))
+            }
+        }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import com.br.salesly.salete.domain.SaleteMessage
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -65,4 +66,29 @@ internal fun saleteQuickReplies(reply: JSONObject): List<String> {
             else -> null
         }?.trim()?.takeIf(String::isNotEmpty)
     }.take(4)
+}
+
+internal fun saleteActionLabel(messages: List<SaleteMessage>, message: SaleteMessage): String? {
+    val actionId = message.actionId ?: return null
+    val index = messages.indexOfFirst { it.id == message.id }
+    if (index < 0) return null
+    for (previous in messages.subList(0, index).asReversed()) {
+        val reply = previous.reply ?: continue
+        val body = reply.optJSONObject("ui") ?: reply
+        val groups = listOfNotNull(body.optJSONArray("buttons") ?: body.optJSONArray("actions"),
+            body.optJSONArray("cards") ?: body.optJSONArray("items"))
+        for (group in groups) for (itemIndex in 0 until group.length()) {
+            val item = group.optJSONObject(itemIndex) ?: continue
+            val actions = item.optJSONArray("buttons") ?: item.optJSONArray("actions")
+            val candidates = actions ?: org.json.JSONArray().put(item)
+            for (actionIndex in 0 until candidates.length()) {
+                val action = candidates.optJSONObject(actionIndex) ?: continue
+                if (listOf("action_id", "actionId", "id").any { action.optString(it) == actionId })
+                    return listOf("label", "title", "text").firstNotNullOfOrNull { key ->
+                        action.optString(key).takeIf(String::isNotBlank)
+                    }
+            }
+        }
+    }
+    return null
 }

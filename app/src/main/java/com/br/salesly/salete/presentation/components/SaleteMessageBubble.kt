@@ -41,7 +41,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun SaleteMessageBubble(message: SaleteMessage, usedActions: Set<String>, usedQuickReplies: Set<String>,
+internal fun SaleteMessageBubble(message: SaleteMessage, actionLabel: String?, usedActions: Set<String>, usedQuickReplies: Set<String>,
                                  canSend: Boolean, onAction: (String, String, String?) -> Unit,
                                  onQuickReply: (String, String) -> Unit) {
     val outgoing = message.role == "user"
@@ -60,12 +60,12 @@ internal fun SaleteMessageBubble(message: SaleteMessage, usedActions: Set<String
                             Text("Mensagem de voz", color = if (outgoing) Color.White else SaletePalette.ink())
                         }
                     }
-                    message.text?.takeIf(String::isNotBlank)?.let { text ->
+                    message.text?.takeIf { message.actionId == null && it.isNotBlank() }?.let { text ->
                         Text(saleteRichText(text), color = if (outgoing) Color.White else SaletePalette.ink(),
                             style = MaterialTheme.typography.bodyLarge)
                     }
-                    if (outgoing && message.actionId != null && message.text.isNullOrBlank()) {
-                        Text("Ação selecionada", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    if (outgoing && message.actionId != null) {
+                        Text(actionLabel ?: "Ação selecionada", color = Color.White, style = MaterialTheme.typography.bodyLarge)
                     }
                     message.attachments.forEach { attachment ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

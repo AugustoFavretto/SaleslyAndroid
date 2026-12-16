@@ -26,9 +26,14 @@ private fun exchange(id: String, text: String?, actionId: String?, attachments: 
             else -> null
         }
     }.joinToString("\n").takeIf(String::isNotBlank) }
-        ?: userMessage?.value("transcription") ?: userMessage?.value("text")
-    val userText = text ?: transcription
+        ?: userMessage?.value("transcription")
     val type = if (attachments.any { it.contentType.startsWith("audio/") }) "audio" else "text"
+    val userText = when {
+        actionId != null -> null
+        text != null -> text
+        type == "audio" -> transcription
+        else -> null
+    }
     val assistant = reply.optJSONObject("reply") ?: JSONObject()
     return listOf(
         SaleteMessage(id, "user", type, userText, null, createdAt, actionId = actionId, attachments = attachments),

@@ -1,5 +1,6 @@
 package com.br.salesly.salete.presentation.components
 
+import com.br.salesly.salete.domain.SaleteMessage
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,5 +35,13 @@ class SaletePresentationFormatTest {
     @Test fun readsQuickRepliesAsMessageText() {
         val reply = JSONObject("""{"quick_replies":["Avisar um dia antes",{"label":"Já paguei","text":"valor interno"},{"text":"Ligar às 14h"}]}""")
         assertEquals(listOf("Avisar um dia antes", "Já paguei", "Ligar às 14h"), saleteQuickReplies(reply))
+    }
+
+    @Test fun resolvesActionLabelFromPreviousCard() {
+        val reply = SaleteMessage("reply", "assistant", "text", "Pronto", null, "2026-12-15T10:00:00Z",
+            reply = JSONObject("""{"cards":[{"buttons":[{"id":"a_5dmipd5m","label":"Desfazer"}]}]}"""))
+        val action = SaleteMessage("action", "user", "text", null, null, "2026-12-15T10:01:00Z",
+            actionId = "a_5dmipd5m")
+        assertEquals("Desfazer", saleteActionLabel(listOf(reply, action), action))
     }
 }

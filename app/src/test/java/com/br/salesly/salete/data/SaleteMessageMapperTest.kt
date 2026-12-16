@@ -1,8 +1,10 @@
 package com.br.salesly.salete.data
 
+import com.br.salesly.salete.domain.SaleteAttachment
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,5 +36,21 @@ class SaleteMessageMapperTest {
         assertTrue(processing.messages.isEmpty())
         assertFalse(completed.processing)
         assertEquals("Olá", completed.messages[1].text)
+    }
+
+    @Test fun actionDoesNotUseUserMessageAsDisplayText() {
+        val response = JSONObject("""{"reply":{"text":"Desfeito"},"user_message":{"text":"a_5dmipd5m"}}""")
+        val user = response.toSaleteResult("action", null, "a_5dmipd5m", emptyList(), "2026-12-15T10:00:00Z")
+            .messages.first()
+        assertNull(user.text)
+        assertEquals("a_5dmipd5m", user.actionId)
+    }
+
+    @Test fun audioUsesTranscription() {
+        val response = JSONObject("""{"reply":{"text":"Entendi"},"user_message":{"transcripts":[{"text":"Lembrar amanhã"}]}}""")
+        val user = response.toSaleteResult("audio", null, null,
+            listOf(SaleteAttachment("audio.m4a", "audio/mp4", 10)), "2026-12-15T10:00:00Z")
+            .messages.first()
+        assertEquals("Lembrar amanhã", user.text)
     }
 }
