@@ -84,7 +84,7 @@ internal class TaskRepository(
 
     fun counts(followUp: String, scope: TaskScope = TaskScope("consultor")): TaskCounts {
         val data = call("GET", "/tasks/counts?followUp=$followUp${scope.query}").getJSONObject("data")
-        return TaskCounts(data.optInt("hoje"), data.optInt("atrasadas"), data.optInt("todas"), data.optInt("concluidas"))
+        return TaskCounts(data.optInt("hoje"), data.optInt("atrasadas"), data.optInt("todas"), data.optInt("concluidas"), data.optInt("semData"))
     }
 
     fun get(id: String) = call("GET", "/tasks/${enc(id)}").getJSONObject("data").toTaskItem()

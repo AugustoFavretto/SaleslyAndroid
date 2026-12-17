@@ -5,6 +5,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 internal fun TaskItem.isDueOn(date: LocalDate, zone: ZoneId): Boolean =
-    dateConfirmed && runCatching {
+    (hasDueDate == true) && runCatching {
         Instant.parse(dueAt).atZone(zone).toLocalDate() == date
     }.getOrDefault(false)

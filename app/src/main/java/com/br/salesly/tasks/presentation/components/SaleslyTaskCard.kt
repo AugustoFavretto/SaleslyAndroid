@@ -23,7 +23,9 @@ internal fun SaleslyTaskCard(task: TaskItem, grouped: Boolean = false,
     onWhatsApp: (String) -> Unit = {}, onToggle: () -> Unit, onOpen: () -> Unit) {
     val date = runCatching { java.time.Instant.parse(task.dueAt).atZone(ZoneId.systemDefault()) }.getOrNull()
     val dueText = when {
-        !task.dateConfirmed -> "Data a confirmar"
+        task.hasDueDate == null -> "Data não informada"
+        task.hasDueDate == false -> "Sem data"
+        !task.dateConfirmed && date != null -> "Prevista: ${date.format(DateTimeFormatter.ofPattern("dd/MM"))}"
         date == null -> task.dueAt
         task.overdue && date.toLocalDate() == LocalDate.now().minusDays(1) -> "Ontem${if (task.timeConfirmed) " · ${date.format(DateTimeFormatter.ofPattern("HH:mm"))}" else ""}"
         task.overdue -> "${date.format(DateTimeFormatter.ofPattern("dd/MM"))}${if (task.timeConfirmed) " · ${date.format(DateTimeFormatter.ofPattern("HH:mm"))}" else ""}"

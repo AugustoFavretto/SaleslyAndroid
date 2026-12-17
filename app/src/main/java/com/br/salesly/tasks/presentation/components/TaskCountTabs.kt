@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun TaskCountTabs(counts: TaskCounts?, selected: String, completed: Boolean, onSelect: (String) -> Unit) {
-    val tabs = listOf(Triple("hoje", "Hoje", counts?.today), Triple("atrasados", "Atrasadas", counts?.overdue), Triple("todas", "Todas", counts?.all))
+    val tabs = listOf(Triple("hoje", "Hoje", counts?.today), Triple("sem_data", "Sem data", counts?.noDate), Triple("atrasados", "Atrasadas", counts?.overdue), Triple("todas", "Todas", counts?.all))
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.Bottom) {
         tabs.forEachIndexed { index, (key, label, count) ->
             val active = selected == key && !completed
@@ -27,7 +27,7 @@ internal fun TaskCountTabs(counts: TaskCounts?, selected: String, completed: Boo
                 Spacer(Modifier.height(12.dp))
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(if (active) SaleslyGreen else Color.Transparent))
             }
-            if (index < 2) VerticalDivider(Modifier.height(24.dp).padding(bottom = 9.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            if (index < tabs.lastIndex) VerticalDivider(Modifier.height(24.dp).padding(bottom = 9.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

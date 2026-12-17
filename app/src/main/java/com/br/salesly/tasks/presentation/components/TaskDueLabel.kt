@@ -7,9 +7,11 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 internal fun dueLabel(task: TaskItem): String {
-    if (!task.dateConfirmed) return "Data a confirmar"
+    if (task.hasDueDate == null) return "Data não informada"
+    if (task.hasDueDate == false) return "Sem data"
     return runCatching {
         val due = Instant.parse(task.dueAt).atZone(ZoneId.systemDefault())
-        due.format(DateTimeFormatter.ofPattern(if (task.timeConfirmed) "dd/MM/yyyy 'às' HH:mm" else "dd/MM/yyyy"))
+        if (!task.dateConfirmed) "Prevista: ${due.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}"
+        else due.format(DateTimeFormatter.ofPattern(if (task.timeConfirmed) "dd/MM/yyyy 'às' HH:mm" else "dd/MM/yyyy"))
     }.getOrDefault(task.dueAt)
 }
