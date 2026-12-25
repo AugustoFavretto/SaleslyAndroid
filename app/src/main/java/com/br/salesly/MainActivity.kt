@@ -45,7 +45,7 @@ import com.br.salesly.onboarding.ConnectionsScreen
 import com.br.salesly.signup.TrialSession
 import com.br.salesly.push.PushInstallation
 import com.br.salesly.push.OverdueTaskOpen
-import com.br.salesly.push.OverdueTaskPayload
+import com.br.salesly.push.PushDestination
 import com.br.salesly.tasks.bridge.NativeTaskRequest
 import com.br.salesly.tasks.bridge.TaskRequestDeduplicator
 import com.br.salesly.tasks.session.NativeTaskSession
@@ -93,6 +93,11 @@ class MainActivity : AppCompatActivity() {
     private var webUserMatches = false
     private var identityCheck = 0
     private var pendingTaskDeepLink: String? = null
+    private var pendingPushData: Bundle? = null
+    private var lastPushId: String? = null
+    private var pushPageReady = false
+    private var checkingPushSession = false
+    private var pushWebPath: String? = null
     private val overdueTaskOpen = OverdueTaskOpen()
     private val overduePrefs by lazy { getSharedPreferences("pending_overdue_task", MODE_PRIVATE) }
     private var importGeneration = 0
@@ -117,7 +122,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         pendingTaskDeepLink = taskDeepLink(intent?.data)
         overduePrefs.getString("task_id", null)?.let(overdueTaskOpen::receive)
-        receiveOverdueTap(intent)
+        pendingPushData = savedInstanceState?.getBundle("pendingPushData")
+        lastPushId = savedInstanceState?.getString("lastPushId")
+        pushWebPath = savedInstanceState?.getString("pushWebPath")
+        receivePushTap(intent, restoring = savedInstanceState != null)
 
         val root = findViewById<FrameLayout>(R.id.root)
         root.setBackgroundColor(android.graphics.Color.WHITE)
@@ -286,7 +294,11 @@ class MainActivity : AppCompatActivity() {
             webView.restoreState(savedInstanceState) != null
         ) {
             showContent()
-            webView.url?.let { resolveEntry(it) }
+            webView.url?.let {
+                resolveEntry(it)
+                pushPageReady = webView.progress == 100
+                openPendingPush()
+            }
         } else {
             loadEntry()
         }
@@ -312,7 +324,10 @@ class MainActivity : AppCompatActivity() {
                 if (version != 1) return@addWebMessageListener
                 runOnUiThread {
                     when (command) {
-                        "sync" -> importWebSession(force = true)
+                        "sync" -> {
+                            importWebSession(force = true)
+                            openPendingPush()
+                        }
                         "logout" -> clearNativeTaskSession()
                     }
                 }
@@ -348,6 +363,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                pushPageReady = false
                 mainFrameFailed = false
                 loading.visibility = if (nativeScreen == "web" || nativeScreen == "loading") View.VISIBLE else View.GONE
                 error.visibility = View.GONE
@@ -357,23 +373,25 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (pushWebPath != Uri.parse(url).path) pushWebPath = null
                 if (nativeScreen == "web" && isInternal(Uri.parse(url)) && Uri.parse(url).path == "/cadastro") startNativeSignup()
                 checkWebIdentity(url)
-                if (Uri.parse(url).path?.startsWith("/app/") == true) importWebSession()
+                if (isPanelPath(Uri.parse(url).path)) importWebSession()
                 // React Router changes /mobile to /login or /app without a new page load.
                 if (!entryResolved && isInternal(Uri.parse(url))) {
                     when {
                         Uri.parse(url).path == "/login" -> finishEntryResolution(false)
-                        Uri.parse(url).path?.startsWith("/app/") == true -> finishEntryResolution(true)
+                        isPanelPath(Uri.parse(url).path) -> finishEntryResolution(true)
                     }
                 }
+                openPendingPush()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (!mainFrameFailed) showContent()
                 if (!isInternal(Uri.parse(url))) return
                 checkWebIdentity(url)
-                if (Uri.parse(url).path == "/mobile" || Uri.parse(url).path?.startsWith("/app/") == true)
+                if (Uri.parse(url).path == "/mobile" || isPanelPath(Uri.parse(url).path))
                     importWebSession()
                 pendingSession?.let { session ->
                     val script = "(function(){if(location.origin==='https://salesly.com.br'){localStorage.setItem('salesly:tokens',${JSONObject.quote(session.tokens.toString())});localStorage.setItem('salesly:user',${JSONObject.quote(session.user.toString())});return true;}return false;})()"
@@ -391,6 +409,8 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (!entryResolved) resolveEntry(url)
+                pushPageReady = !mainFrameFailed && view.progress == 100
+                openPendingPush()
             }
 
             override fun onReceivedError(
@@ -465,7 +485,7 @@ class MainActivity : AppCompatActivity() {
             webUserMatches = result == "true" && nativeSessionReady
             if (nativeSessionReady && result != "true") {
                 clearNativeTaskSession()
-                if (uri.path?.startsWith("/app/") == true) importWebSession()
+                if (isPanelPath(uri.path)) importWebSession()
             }
             if (!webUserMatches && nativeScreen == "tasks") {
                 nativeScreen = "web"; updateNativeVisibility()
@@ -481,14 +501,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleNativeTaskRequest(request: NativeTaskRequest, receivedAt: Long) {
         val deadline = receivedAt + 1200L
-        if (nativeScreen != "web" || webView.url?.let { isInternal(Uri.parse(it)) } != true || !taskRequests.accept(request)) return
+        if (nativeScreen != "web" || pendingPushData != null || isPushWebRoute() || webView.url?.let { isInternal(Uri.parse(it)) } != true || !taskRequests.accept(request)) return
         if (!nativeSessionReady || !webUserMatches) {
             pendingNativeRequest = request to deadline
             importWebSession()
             return
         }
         checkWebIdentity(webView.url ?: return) {
-            if (webUserMatches && nativeScreen == "web" && SystemClock.elapsedRealtime() < deadline)
+            if (webUserMatches && nativeScreen == "web" && pendingPushData == null &&
+                !isPushWebRoute() && SystemClock.elapsedRealtime() < deadline)
                 openNativeTaskAndAck(request)
         }
     }
@@ -653,6 +674,7 @@ class MainActivity : AppCompatActivity() {
         if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
         webView.evaluateJavascript("window.__saleslyNativeTasksReady=true;window.dispatchEvent(new Event('salesly:native-session-ready'));", null)
         openPendingTaskDeepLink()
+        openPendingPush()
     }
 
     private fun openPendingTaskDeepLink(): Boolean {
@@ -670,7 +692,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCurrentWebTaskRoute(): Boolean {
-        if (nativeScreen != "web" || !nativeSessionReady || !webUserMatches || !taskSession.eligible())
+        if (nativeScreen != "web" || pendingPushData != null || isPushWebRoute() || !nativeSessionReady || !webUserMatches || !taskSession.eligible())
             return false
         val path = webView.url?.let(Uri::parse)?.let(::taskDeepLink) ?: return false
         val taskId = path.removePrefix("/app/tasks/").takeIf { path != "/app/tasks" }
@@ -828,6 +850,8 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun isPanelPath(path: String?): Boolean = path == "/app" || path?.startsWith("/app/") == true
+
     private fun isInternal(uri: Uri): Boolean =
         uri.scheme.equals("https", ignoreCase = true) &&
             uri.host.equals(host, ignoreCase = true)
@@ -909,7 +933,7 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript("(function(){try{return !!localStorage.getItem('salesly:tokens')}catch(e){return false}})()") { hasTokens ->
             if (entryResolved) return@evaluateJavascript
             val path = Uri.parse(webView.url ?: url).path
-            finishEntryResolution(path?.startsWith("/app/") == true ||
+            finishEntryResolution(isPanelPath(path) ||
                 (hasTokens == "true" && path != "/login"))
         }
     }
@@ -920,12 +944,13 @@ class MainActivity : AppCompatActivity() {
         if (active) flowPrefs.edit().putBoolean("onboarding_completed", true)
             .putBoolean("signup_pending", false).apply()
         nativeScreen = when {
-            active -> "web"
+            active || pendingPushData != null || overdueTaskOpen.pendingId != null -> "web"
             flowPrefs.getBoolean("signup_pending", false) -> "signup"
             flowPrefs.getBoolean("onboarding_completed", false) -> "web"
             else -> "onboarding"
         }
         updateNativeVisibility()
+        openPendingPush()
         if (active) pendingTaskDeepLink?.let { path ->
             if (!openPendingTaskDeepLink()) webView.loadUrl("https://salesly.com.br$path")
         }
@@ -934,7 +959,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receiveOverdueTap(intent)
+        receivePushTap(intent)
         taskDeepLink(intent.data)?.let { path ->
             pendingTaskDeepLink = path
             if (!openPendingTaskDeepLink() && entryResolved && nativeScreen == "web")
@@ -942,16 +967,97 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun receiveOverdueTap(source: Intent?) {
-        val id = OverdueTaskPayload.taskId(mapOf(
-            "type" to source?.getStringExtra("type"),
-            "taskId" to source?.getStringExtra("taskId")
-        )) ?: return
-        source?.removeExtra("type")
-        source?.removeExtra("taskId")
+    private fun receivePushTap(source: Intent?, restoring: Boolean = false) {
+        source ?: return
+        if (!source.hasExtra("saleslyPushTap") && !source.hasExtra("google.message_id") &&
+            PushDestination.keys.none(source::hasExtra)) return
+        val id = source.getStringExtra("google.message_id")
+            ?: source.action?.takeIf { it.startsWith("com.br.salesly.PUSH_TAP.") }
+        if (source.getBooleanExtra("saleslyPushConsumed", false) ||
+            (id != null && id == lastPushId) || (restoring && id == null)) return
+        lastPushId = id
+        val data = Bundle()
+        PushDestination.keys.forEach { key ->
+            if (source.hasExtra(key)) data.putString(key, source.getStringExtra(key))
+            source.removeExtra(key)
+        }
+        source.putExtra("saleslyPushConsumed", true)
+        val destination = pushDestination(data)
+        pendingPushData = data.takeUnless { destination is PushDestination.OverdueTask }
+        if (destination is PushDestination.OverdueTask) receiveOverdueTask(destination.id)
+        else openPendingPush()
+    }
+
+    private fun pushDestination(data: Bundle): PushDestination =
+        PushDestination.from(PushDestination.keys.associateWith(data::getString)) {
+            taskDeepLink(Uri.parse(it.toString()))
+        }
+
+    private fun isPushWebRoute(): Boolean =
+        pushWebPath != null && pushWebPath == webView.url?.let(Uri::parse)?.path
+
+    private fun openPendingPush() {
+        val data = pendingPushData ?: return
+        if (!entryResolved || !pushPageReady || checkingPushSession || pendingSession != null ||
+            nativeScreen == "connections") return
+        val url = webView.url ?: return
+        val uri = Uri.parse(url)
+        if (!isInternal(uri)) return
+        val onPanel = isPanelPath(uri.path)
+        val destination = pushDestination(data)
+        if (destination == PushDestination.Home) {
+            pendingPushData = null
+            openPushWeb(startUrl)
+        } else if (uri.path == "/login") {
+            nativeScreen = "web"
+            updateNativeVisibility()
+        } else if (onPanel) {
+            when (destination) {
+                is PushDestination.Native -> {
+                    if (!nativeSessionReady || !webUserMatches) return
+                    pendingPushData = null
+                    pendingTaskDeepLink = destination.path
+                    if (!openPendingTaskDeepLink()) {
+                        pendingTaskDeepLink = null
+                        openPushWeb(startUrl)
+                    }
+                }
+                is PushDestination.Web -> {
+                    checkingPushSession = true
+                    webView.evaluateJavascript(
+                        "location.origin === 'https://salesly.com.br' && !!localStorage.getItem('salesly:user') && !!localStorage.getItem('salesly:tokens')"
+                    ) { ready ->
+                        checkingPushSession = false
+                        if (pendingPushData !== data || webView.url != url || !pushPageReady) {
+                            openPendingPush()
+                        } else if (ready == "true") {
+                            pendingPushData = null
+                            openPushWeb(destination.url)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun openPushWeb(url: String) {
+        pushWebPath = Uri.parse(url).path
+        pendingNativeRequest = null
+        pushPageReady = false
+        nativeScreen = "web"
+        updateNativeVisibility()
+        webView.loadUrl(url)
+    }
+
+    private fun receiveOverdueTask(id: String) {
         if (!overdueTaskOpen.receive(id)) return
         overduePrefs.edit().putString("task_id", id).apply()
         if (::webView.isInitialized) {
+            if (webView.url?.let { Uri.parse(it).path } == "/login" && nativeScreen in setOf("onboarding", "signup")) {
+                nativeScreen = "web"
+                updateNativeVisibility()
+            }
             if (nativeSessionReady && webUserMatches) {
                 webView.url?.let { checkWebIdentity(it) { openPendingOverdueTask() } }
             } else importWebSession()
@@ -1109,6 +1215,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBundle("pendingPushData", pendingPushData)
+        outState.putString("lastPushId", lastPushId)
+        outState.putString("pushWebPath", pushWebPath)
         webView.saveState(outState)
         super.onSaveInstanceState(outState)
     }
