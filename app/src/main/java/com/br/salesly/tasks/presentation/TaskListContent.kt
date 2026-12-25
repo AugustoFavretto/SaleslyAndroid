@@ -27,8 +27,7 @@ import com.br.salesly.tasks.presentation.components.*
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: String, companyName: String, role: String,
-    onWeb: (String) -> Unit, onExternal: (String) -> Unit) {
-    var creating by remember { mutableStateOf(false) }
+    onWeb: (String) -> Unit, onExternal: (String) -> Unit, creating: Boolean, onCreatingChanged: (Boolean) -> Unit) {
     var settings by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
@@ -119,14 +118,14 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
             }
         }
         if (!keyboardVisible) {
-            FloatingActionButton(onClick = { vm.beginCreate(); creating = true }, shape = CircleShape, containerColor = SaleslyGreen, contentColor = Color.White,
+            FloatingActionButton(onClick = { vm.beginCreate(); onCreatingChanged(true) }, shape = CircleShape, containerColor = SaleslyGreen, contentColor = Color.White,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(56.dp)) {
                 Icon(Icons.Outlined.Add, contentDescription = "Criar tarefa", modifier = Modifier.size(32.dp))
             }
         }
     }
     if (settings) TasksFilterSheet(state, vm, onDismiss = { settings = false })
-    if (creating) NewTaskSheet(state, vm, onDismiss = { creating = false })
+    if (creating) NewTaskSheet(state, vm, onDismiss = { onCreatingChanged(false) })
 }
 
 @Composable

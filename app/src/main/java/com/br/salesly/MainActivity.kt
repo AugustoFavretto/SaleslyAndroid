@@ -92,7 +92,8 @@ class MainActivity : AppCompatActivity() {
     private var nativeSessionReady = false
     private var webUserMatches = false
     private var identityCheck = 0
-    private var pendingTaskDeepLink: String? = null
+    private var pendingNativeDeepLink: String? = null
+    private var creatingTask by mutableStateOf(false)
     private var pendingPushData: Bundle? = null
     private var lastPushId: String? = null
     private var pushPageReady = false
@@ -120,7 +121,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
-        pendingTaskDeepLink = taskDeepLink(intent?.data)
+        val entryDeepLink = if (savedInstanceState == null) intent?.dataString?.let(NativeDeepLink::path) else null
+        pendingNativeDeepLink = savedInstanceState?.getString("pendingNativeDeepLink")
+            ?: entryDeepLink?.takeIf(::isPanelPath)
         overduePrefs.getString("task_id", null)?.let(overdueTaskOpen::receive)
         pendingPushData = savedInstanceState?.getBundle("pendingPushData")
         lastPushId = savedInstanceState?.getString("lastPushId")
@@ -156,7 +159,12 @@ class MainActivity : AppCompatActivity() {
                     val saved = taskSession.read()
                     if (saved != null) {
                         flowPrefs.edit().putBoolean("connections_pending", false).apply()
-                        installSession(TrialSession(saved.first, saved.second))
+                        if (nativeIdentityMatches()) {
+                            nativeScreen = "web"
+                            updateNativeVisibility()
+                            openPendingNativeDeepLink()
+                            openPendingPush()
+                        } else installSession(TrialSession(saved.first, saved.second))
                     }
                 }
             } else if (nativeScreen == "onboarding" || nativeScreen == "signup") {
@@ -198,6 +206,8 @@ class MainActivity : AppCompatActivity() {
                     selectedSection = nativeSection,
                     onSelectSection = { nativeSection = it; if (it == "salete") saleteReturnToWeb = false },
                     onCloseSalete = ::closeNativeSalete,
+                    creatingTask = creatingTask,
+                    onCreatingTaskChanged = { creatingTask = it },
                     userName = user?.optString("name").orEmpty().ifBlank { "Salesly" },
                     companyName = user?.optString("company")?.takeIf { it.isNotBlank() && it != "null" } ?: "Minhas tarefas",
                     role = user?.optString("role").orEmpty(),
@@ -290,7 +300,10 @@ class MainActivity : AppCompatActivity() {
         val marker = ViewModelProvider(this)[RecreationMarker::class.java]
         val configurationRecreation = marker.initialized
         marker.initialized = true
-        if (configurationRecreation && savedInstanceState != null &&
+        if (entryDeepLink in setOf("/login", "/cadastro", "/onboarding")) {
+            receiveDeepLink(checkNotNull(entryDeepLink))
+            if (entryDeepLink != "/login") loadEntry()
+        } else if (configurationRecreation && savedInstanceState != null &&
             webView.restoreState(savedInstanceState) != null
         ) {
             showContent()
@@ -501,7 +514,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleNativeTaskRequest(request: NativeTaskRequest, receivedAt: Long) {
         val deadline = receivedAt + 1200L
-        if (nativeScreen != "web" || pendingPushData != null || isPushWebRoute() || webView.url?.let { isInternal(Uri.parse(it)) } != true || !taskRequests.accept(request)) return
+        if (nativeScreen != "web" || pendingNativeDeepLink != null || pendingPushData != null || isPushWebRoute() || webView.url?.let { isInternal(Uri.parse(it)) } != true || !taskRequests.accept(request)) return
         if (!nativeSessionReady || !webUserMatches) {
             pendingNativeRequest = request to deadline
             importWebSession()
@@ -525,6 +538,7 @@ class MainActivity : AppCompatActivity() {
     private fun openNativeTask(request: NativeTaskRequest, returnToWeb: Boolean = hasWebContextForTasks()): Boolean {
         val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
         val vm = taskViewModel ?: createTasksViewModel()
+        creatingTask = false
         nativeTasksReturnToWeb = returnToWeb
         nativeSection = "tasks"
         nativeScreen = "tasks"
@@ -561,10 +575,11 @@ class MainActivity : AppCompatActivity() {
             importWebSession()
             return false
         }
-        val consultantId = taskSession.read()?.first?.optString("consultantId") ?: return false
         if (taskViewModel == null) createTasksViewModel()
-        nativeTasksReturnToWeb = hasWebContextForTasks()
-        saleteReturnToWeb = true
+        if (nativeScreen != "tasks") {
+            nativeTasksReturnToWeb = hasWebContextForTasks()
+            saleteReturnToWeb = true
+        }
         nativeSection = "salete"
         nativeScreen = "tasks"
         updateNativeVisibility()
@@ -673,22 +688,44 @@ class MainActivity : AppCompatActivity() {
     private fun signalNativeSessionReady() {
         if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
         webView.evaluateJavascript("window.__saleslyNativeTasksReady=true;window.dispatchEvent(new Event('salesly:native-session-ready'));", null)
-        openPendingTaskDeepLink()
+        openPendingNativeDeepLink()
         openPendingPush()
     }
 
-    private fun openPendingTaskDeepLink(): Boolean {
-        val path = pendingTaskDeepLink ?: return false
-        if (!entryResolved || !nativeSessionReady || !webUserMatches) return false
-        if (!taskSession.eligible()) {
-            pendingTaskDeepLink = null
+    private fun nativeIdentityMatches(): Boolean = nativeSessionReady && webUserMatches && taskSession.eligible()
+
+    private fun openPendingNativeDeepLink(): Boolean {
+        val path = pendingNativeDeepLink ?: return false
+        if (!entryResolved || !nativeSessionReady || !webUserMatches || nativeScreen in setOf("connections", "signup", "onboarding"))
             return false
+        pendingNativeDeepLink = null
+        if (!taskSession.eligible()) {
+            nativeScreen = "web"
+            updateNativeVisibility()
+            webView.loadUrl("https://salesly.com.br$path")
+            return true
         }
-        val taskId = path.removePrefix("/app/tasks/").takeIf { path != "/app/tasks" }
-        val opened = openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), taskId))
-        if (opened)
-            pendingTaskDeepLink = null
-        return opened
+        return when (path) {
+            "/app/salete" -> {
+                creatingTask = false
+                openNativeSalete()
+            }
+            "/app/connections" -> {
+                nativeScreen = "connections"
+                updateNativeVisibility()
+                true
+            }
+            else -> {
+                val taskId = path.takeIf { it.startsWith("/app/tasks/") }?.removePrefix("/app/tasks/")
+                if (!openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), taskId))) return false
+                if (taskId == null) taskViewModel?.setActivities(path == "/app/activities")
+                if (path == "/app/new-task") {
+                    taskViewModel?.beginCreate()
+                    creatingTask = true
+                }
+                true
+            }
+        }
     }
 
     private fun openCurrentWebTaskRoute(): Boolean {
@@ -707,6 +744,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetSaleteSession() {
+        creatingTask = false
         saleteViewModel?.closeSession()
         saleteViewModel = null
         nativeSection = "tasks"
@@ -908,7 +946,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadEntry() {
         if (!hasInternetNetwork()) {
             showNetworkError()
-            if (!entryResolved && (flowPrefs.getBoolean("signup_pending", false) || !flowPrefs.getBoolean("onboarding_completed", false))) {
+            if (!entryResolved && pendingNativeDeepLink == null && (flowPrefs.getBoolean("signup_pending", false) || !flowPrefs.getBoolean("onboarding_completed", false))) {
                 entryResolved = true
                 nativeScreen = if (flowPrefs.getBoolean("signup_pending", false)) "signup" else "onboarding"
                 updateNativeVisibility()
@@ -944,26 +982,49 @@ class MainActivity : AppCompatActivity() {
         if (active) flowPrefs.edit().putBoolean("onboarding_completed", true)
             .putBoolean("signup_pending", false).apply()
         nativeScreen = when {
-            active || pendingPushData != null || overdueTaskOpen.pendingId != null -> "web"
+            active || pendingNativeDeepLink != null || pendingPushData != null || overdueTaskOpen.pendingId != null -> "web"
             flowPrefs.getBoolean("signup_pending", false) -> "signup"
             flowPrefs.getBoolean("onboarding_completed", false) -> "web"
             else -> "onboarding"
         }
         updateNativeVisibility()
         openPendingPush()
-        if (active) pendingTaskDeepLink?.let { path ->
-            if (!openPendingTaskDeepLink()) webView.loadUrl("https://salesly.com.br$path")
-        }
+        if (active) openPendingNativeDeepLink()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         receivePushTap(intent)
-        taskDeepLink(intent.data)?.let { path ->
-            pendingTaskDeepLink = path
-            if (!openPendingTaskDeepLink() && entryResolved && nativeScreen == "web")
-                webView.loadUrl("https://salesly.com.br$path")
+        intent.dataString?.let(NativeDeepLink::path)?.let(::receiveDeepLink)
+    }
+
+    private fun receiveDeepLink(path: String) {
+        when (path) {
+            "/login" -> {
+                pendingNativeDeepLink = null
+                openWebLogin()
+            }
+            "/cadastro", "/onboarding" -> {
+                pendingNativeDeepLink = null
+                entryResolved = true
+                if (path == "/onboarding") {
+                    nativeScreen = "onboarding"
+                    updateNativeVisibility()
+                } else if (flowPrefs.getBoolean("signup_pending", false)) {
+                    nativeScreen = "signup"
+                    updateNativeVisibility()
+                } else startNativeSignup()
+            }
+            else -> {
+                pendingNativeDeepLink = path
+                if (nativeScreen in setOf("onboarding", "signup")) openWebLogin()
+                if (!openPendingNativeDeepLink() && entryResolved && nativeScreen == "web") {
+                    val current = webView.url?.let(Uri::parse)
+                    if (isPanelPath(current?.path)) importWebSession()
+                    else if (current?.path != "/login" && current?.path != "/mobile") loadEntry()
+                }
+            }
         }
     }
 
@@ -990,7 +1051,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pushDestination(data: Bundle): PushDestination =
         PushDestination.from(PushDestination.keys.associateWith(data::getString)) {
-            taskDeepLink(Uri.parse(it.toString()))
+            NativeDeepLink.path(it.toString())?.takeIf(::isPanelPath)
         }
 
     private fun isPushWebRoute(): Boolean =
@@ -1016,9 +1077,13 @@ class MainActivity : AppCompatActivity() {
                 is PushDestination.Native -> {
                     if (!nativeSessionReady || !webUserMatches) return
                     pendingPushData = null
-                    pendingTaskDeepLink = destination.path
-                    if (!openPendingTaskDeepLink()) {
-                        pendingTaskDeepLink = null
+                    if (!taskSession.eligible()) {
+                        openPushWeb(startUrl)
+                        return
+                    }
+                    pendingNativeDeepLink = destination.path
+                    if (!openPendingNativeDeepLink()) {
+                        pendingNativeDeepLink = null
                         openPushWeb(startUrl)
                     }
                 }
@@ -1112,8 +1177,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun taskDeepLink(uri: Uri?): String? {
         if (uri == null || !isInternal(uri)) return null
-        val path = uri.path ?: return null
-        return path.takeIf { Regex("^/app/tasks(?:/[A-Za-z0-9_-]+)?$").matches(it) }
+        return uri.encodedPath?.takeIf(NativeDeepLink::isTasksPath)
     }
 
     private fun openWebLogin() {
@@ -1215,6 +1279,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingNativeDeepLink", pendingNativeDeepLink)
         outState.putBundle("pendingPushData", pendingPushData)
         outState.putString("lastPushId", lastPushId)
         outState.putString("pushWebPath", pushWebPath)

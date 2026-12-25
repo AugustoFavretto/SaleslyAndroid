@@ -33,3 +33,28 @@ Para completar o fluxo, é preciso:
 ## Verificações manuais pendentes
 
 Para uma validação completa, use contas de teste com sessão ativa, refresh token válido, refresh token revogado e integração Calendar configurada. Verifique login e reabertura após encerrar o processo, renovação e revogação, logout, links externos e `target="_blank"`, WhatsApp, botão Voltar, modo offline e botão de nova tentativa, fluxos autenticados em diferentes larguras, teclado e temas claro/escuro.
+
+## Links para telas do app
+
+Use a origem `https://salesly.com.br`.
+
+| Caminho | Destino |
+| --- | --- |
+| `/login` | Login na WebView |
+| `/cadastro` | Cadastro nativo |
+| `/onboarding` | Apresentação inicial |
+| `/app/connections` | Conectar WhatsApp e Google Agenda |
+| `/app/tasks` | Lista de tarefas |
+| `/app/tasks/<id>` | Detalhe de uma tarefa |
+| `/app/new-task` | Formulário de nova tarefa |
+| `/app/activities` | Aba de atividades |
+| `/app/salete` | Chat da Salete |
+
+Os destinos de `/app/` aguardam a sessão autenticada do usuário. Um push pode usar
+`destination: "native"` e a URL HTTPS completa no campo `deepLink` para essas rotas.
+
+Para ativar a abertura de links em produção, publique o JSON de Digital Asset
+Links da Play Console em `https://salesly.com.br/.well-known/assetlinks.json`.
+O domínio precisa responder diretamente com `200` e `Content-Type: application/json`.
+O arquivo deve listar `com.br.salesly` e o SHA-256 do certificado que assina o
+app instalado pelo usuário.

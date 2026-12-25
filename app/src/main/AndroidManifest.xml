@@ -42,7 +42,15 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="salesly.com.br" android:pathPrefix="/app/tasks" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/app/tasks" />
+                <data android:scheme="https" android:host="salesly.com.br" android:pathPrefix="/app/tasks/" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/app/salete" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/app/new-task" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/app/activities" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/app/connections" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/login" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/cadastro" />
+                <data android:scheme="https" android:host="salesly.com.br" android:path="/onboarding" />
             </intent-filter>
         </activity>
     </application>

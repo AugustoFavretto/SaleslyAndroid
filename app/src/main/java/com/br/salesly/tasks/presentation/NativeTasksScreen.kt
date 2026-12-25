@@ -37,6 +37,8 @@ internal fun NativeTasksScreen(
     selectedSection: String,
     onSelectSection: (String) -> Unit,
     onCloseSalete: () -> Unit,
+    creatingTask: Boolean,
+    onCreatingTaskChanged: (Boolean) -> Unit,
     userName: String,
     companyName: String,
     role: String,
@@ -50,6 +52,9 @@ internal fun NativeTasksScreen(
     var moreOpen by remember { mutableStateOf(false) }
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val feedback = state.feedback
+    LaunchedEffect(selectedSection, creatingTask) {
+        if (selectedSection == "salete" || creatingTask) moreOpen = false
+    }
     LaunchedEffect(feedback?.id) {
         if (feedback != null) {
             delay(4000)
@@ -84,7 +89,8 @@ internal fun NativeTasksScreen(
           Box(Modifier.fillMaxSize().padding(insets)) {
             NavHost(navController, startDestination = "list", modifier = Modifier.fillMaxSize()) {
                 composable("list") {
-                    TaskListContent(state, viewModel, userName, companyName, role, onWeb, onExternal)
+                    TaskListContent(state, viewModel, userName, companyName, role, onWeb, onExternal,
+                        creatingTask, onCreatingTaskChanged)
                 }
                 composable("detail/{id}") {
                     Column {
