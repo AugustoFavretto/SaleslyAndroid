@@ -29,12 +29,17 @@ import org.json.JSONObject
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -58,6 +63,11 @@ import com.br.salesly.tasks.presentation.WebTasksNavigation
 import com.br.salesly.salete.data.SaleteRepository
 import com.br.salesly.salete.presentation.SaleteViewModel
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
@@ -109,6 +119,9 @@ class MainActivity : AppCompatActivity() {
     private var webMoreOpen by mutableStateOf(false)
     private var webReturnToTasksIndex: Int? = null
     private var nativeTasksReturnToWeb = false
+    private lateinit var recreationMarker: RecreationMarker
+    private var whatsAppStatusCheck: Job? = null
+    private var whatsAppDialog: AlertDialog? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) registerForPush()
     }
@@ -116,9 +129,13 @@ class MainActivity : AppCompatActivity() {
     private val startUrl = "https://salesly.com.br/mobile"
     private val loginUrl = "https://salesly.com.br/login"
     private val host = "salesly.com.br"
+    private val whatsAppSettingsPath = "/app/settings/integrations"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        recreationMarker = ViewModelProvider(this)[RecreationMarker::class.java]
+        val configurationRecreation = recreationMarker.initialized
+        recreationMarker.initialized = true
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
         val entryDeepLink = if (savedInstanceState == null) intent?.dataString?.let(NativeDeepLink::path) else null
@@ -155,18 +172,7 @@ class MainActivity : AppCompatActivity() {
         updateNativeVisibility()
         nativeFlow.setContent {
             if (nativeScreen == "connections") {
-                ConnectionsScreen(taskRepository) {
-                    val saved = taskSession.read()
-                    if (saved != null) {
-                        flowPrefs.edit().putBoolean("connections_pending", false).apply()
-                        if (nativeIdentityMatches()) {
-                            nativeScreen = "web"
-                            updateNativeVisibility()
-                            openPendingNativeDeepLink()
-                            openPendingPush()
-                        } else installSession(TrialSession(saved.first, saved.second))
-                    }
-                }
+                ConnectionsScreen(taskRepository, onFinish = ::finishConnectionsOnboarding)
             } else if (nativeScreen == "onboarding" || nativeScreen == "signup") {
                 SaleslyNativeFlow(draft, nativeScreen == "signup",
                     onWeb = {
@@ -191,8 +197,11 @@ class MainActivity : AppCompatActivity() {
                         openWebLogin()
                     },
                     onSuccess = { session ->
-                        flowPrefs.edit().putBoolean("signup_pending", false).putBoolean("onboarding_completed", true).putBoolean("connections_pending", true).apply()
+                        flowPrefs.edit().putBoolean("signup_pending", false).putBoolean("onboarding_completed", true)
+                            .putBoolean("connections_pending", true).remove("connections_entry_pending").apply()
+                        clearNativeTaskSession()
                         taskSession.save(session.user, session.tokens)
+                        entryResolved = true
                         nativeScreen = "connections"
                         updateNativeVisibility()
                     }
@@ -296,13 +305,18 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // A ViewModel survives configuration changes, but not process death.
-        val marker = ViewModelProvider(this)[RecreationMarker::class.java]
-        val configurationRecreation = marker.initialized
-        marker.initialized = true
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                maybeOfferWhatsAppConnection()
+            }
+        })
+        val unfinishedEntry = if (flowPrefs.getBoolean("connections_entry_pending", false))
+            taskSession.read() else null
         if (entryDeepLink in setOf("/login", "/cadastro", "/onboarding")) {
             receiveDeepLink(checkNotNull(entryDeepLink))
             if (entryDeepLink != "/login") loadEntry()
+        } else if (unfinishedEntry != null) {
+            installSession(TrialSession(unfinishedEntry.first, unfinishedEntry.second))
         } else if (configurationRecreation && savedInstanceState != null &&
             webView.restoreState(savedInstanceState) != null
         ) {
@@ -407,10 +421,13 @@ class MainActivity : AppCompatActivity() {
                 if (Uri.parse(url).path == "/mobile" || isPanelPath(Uri.parse(url).path))
                     importWebSession()
                 pendingSession?.let { session ->
+                    if (mainFrameFailed) return
                     val script = "(function(){if(location.origin==='https://salesly.com.br'){localStorage.setItem('salesly:tokens',${JSONObject.quote(session.tokens.toString())});localStorage.setItem('salesly:user',${JSONObject.quote(session.user.toString())});return true;}return false;})()"
                     view.evaluateJavascript(script) { result ->
+                        if (pendingSession !== session) return@evaluateJavascript
                         if (result == "true") {
                             pendingSession = null
+                            flowPrefs.edit().remove("connections_entry_pending").apply()
                             entryResolved = true
                             nativeScreen = "web"
                             updateNativeVisibility()
@@ -477,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkWebIdentity(url: String, onChecked: (() -> Unit)? = null) {
+        if (nativeScreen == "connections" || pendingSession != null) return
         webUserMatches = false
         val check = ++identityCheck
         val uri = Uri.parse(url)
@@ -596,6 +614,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun importWebSession(force: Boolean = false) {
+        if (nativeScreen == "connections" || pendingSession != null) return
         if (importingWebSession) { if (force) webSessionSyncPending = true; return }
         if (nativeSessionReady && webUserMatches && !force) return
         if (webView.url?.let { isInternal(Uri.parse(it)) } != true) return
@@ -608,6 +627,7 @@ class MainActivity : AppCompatActivity() {
             if (snapshot == null) { clearNativeTaskSession(); return@evaluateJavascript }
             val previousUser = taskSession.read()?.first
             if (previousUser != null && !snapshot.matches(previousUser)) {
+                resetWhatsAppPrompt()
                 taskViewModel = null
                 resetSaleteSession()
                 taskRequests.clear()
@@ -690,15 +710,64 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript("window.__saleslyNativeTasksReady=true;window.dispatchEvent(new Event('salesly:native-session-ready'));", null)
         openPendingNativeDeepLink()
         openPendingPush()
+        maybeOfferWhatsAppConnection()
     }
 
-    private fun nativeIdentityMatches(): Boolean = nativeSessionReady && webUserMatches && taskSession.eligible()
+    private fun whatsAppPromptAccount(): Pair<String, String>? {
+        if (!nativeSessionReady || !webUserMatches || nativeScreen !in setOf("web", "tasks")) return null
+        val uri = webView.url?.let(Uri::parse) ?: return null
+        if (!isInternal(uri) || !isPanelPath(uri.path) || uri.path == whatsAppSettingsPath) return null
+        val user = taskSession.read()?.first ?: return null
+        return user.optString("id") to user.optString("tenantId")
+    }
+
+    private fun maybeOfferWhatsAppConnection() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            whatsAppStatusCheck?.isActive == true || whatsAppDialog?.isShowing == true) return
+        val account = whatsAppPromptAccount() ?: return
+        if (recreationMarker.whatsAppCheckedFor == account) return
+
+        whatsAppStatusCheck = lifecycleScope.launch {
+            val status = try {
+                withContext(Dispatchers.IO) { taskRepository.whatsAppStatus() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                whatsAppPromptAccount() != account) return@launch
+            when (status) {
+                "connected" -> recreationMarker.whatsAppCheckedFor = account
+                "disconnected", "connecting", "reconnect_required" -> {
+                    recreationMarker.whatsAppCheckedFor = account
+                    whatsAppDialog = AlertDialog.Builder(this@MainActivity)
+                        .setTitle("WhatsApp ainda não conectado")
+                        .setMessage("Quer conectar o WhatsApp agora? Você também pode fazer isso depois em Configurações.")
+                        .setNegativeButton("Agora não", null)
+                        .setPositiveButton("Conectar WhatsApp") { _, _ -> openWhatsAppSettings() }
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun openWhatsAppSettings() {
+        if (nativeScreen == "tasks") webReturnToTasksIndex = webView.copyBackForwardList().currentIndex
+        nativeScreen = "web"
+        updateNativeVisibility()
+        webView.loadUrl("https://$host$whatsAppSettingsPath")
+    }
 
     private fun openPendingNativeDeepLink(): Boolean {
         val path = pendingNativeDeepLink ?: return false
         if (!entryResolved || !nativeSessionReady || !webUserMatches || nativeScreen in setOf("connections", "signup", "onboarding"))
             return false
         pendingNativeDeepLink = null
+        if (path == "/app/connections") {
+            openWhatsAppSettings()
+            return true
+        }
         if (!taskSession.eligible()) {
             nativeScreen = "web"
             updateNativeVisibility()
@@ -709,11 +778,6 @@ class MainActivity : AppCompatActivity() {
             "/app/salete" -> {
                 creatingTask = false
                 openNativeSalete()
-            }
-            "/app/connections" -> {
-                nativeScreen = "connections"
-                updateNativeVisibility()
-                true
             }
             else -> {
                 val taskId = path.takeIf { it.startsWith("/app/tasks/") }?.removePrefix("/app/tasks/")
@@ -751,12 +815,21 @@ class MainActivity : AppCompatActivity() {
         saleteReturnToWeb = false
     }
 
-    private fun clearNativeTaskSession() {
+    private fun resetWhatsAppPrompt() {
+        whatsAppStatusCheck?.cancel()
+        whatsAppStatusCheck = null
+        whatsAppDialog?.dismiss()
+        whatsAppDialog = null
+        recreationMarker.whatsAppCheckedFor = null
+    }
+
+    private fun clearNativeTaskSession(clearStoredSession: Boolean = true) {
+        resetWhatsAppPrompt()
         importGeneration++
         importingWebSession = false
         webSessionSyncPending = false
         pendingNativeRequest = null
-        taskSession.clear()
+        if (clearStoredSession) taskSession.clear()
         nativeSessionReady = false
         webUserMatches = false
         taskViewModel = null
@@ -1181,6 +1254,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWebLogin() {
+        pendingSession = null
+        flowPrefs.edit().remove("connections_pending").remove("connections_entry_pending").apply()
         entryResolved = true
         nativeScreen = "web"
         updateNativeVisibility()
@@ -1235,10 +1310,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun finishConnectionsOnboarding() {
+        if (nativeScreen != "connections") return
+        val saved = taskSession.read()
+        if (saved == null) {
+            openWebLogin()
+            return
+        }
+        flowPrefs.edit().remove("connections_pending").putBoolean("connections_entry_pending", true).apply()
+        installSession(TrialSession(saved.first, saved.second))
+    }
+
     private fun installSession(session: TrialSession) {
-        clearNativeTaskSession()
-        runCatching { taskSession.save(session.user, session.tokens) }
-        nativeSessionReady = false
+        clearNativeTaskSession(clearStoredSession = false)
         pendingSession = session
         nativeScreen = "loading"
         updateNativeVisibility()
@@ -1276,6 +1360,7 @@ class MainActivity : AppCompatActivity() {
 
     class RecreationMarker : ViewModel() {
         var initialized = false
+        var whatsAppCheckedFor: Pair<String, String>? = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1288,6 +1373,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        whatsAppStatusCheck?.cancel()
+        whatsAppDialog?.dismiss()
         draft.password = ""
         closePopup()
         webView.destroy()

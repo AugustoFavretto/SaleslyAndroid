@@ -13,6 +13,7 @@ internal object SaletePalette {
     @Composable fun muted(): Color = if (isDark()) Color(0xFFC2B7BD) else Color(0xFF776B65)
     @Composable fun border(): Color = if (isDark()) Color(0xFF3B303A) else Color(0xFFE9E5E0)
     @Composable fun outgoing(): Color = if (isDark()) Color(0xFF12683B) else Color(0xFF1D1420)
+    @Composable fun quickReplyInk(): Color = if (isDark()) Color(0xFF70DBA0) else Color(0xFF176B3E)
     @Composable fun iconBackground(): Color = if (isDark()) Color(0xFF173D2A) else Color(0xFFEEFBF3)
     @Composable private fun isDark() = MaterialTheme.colorScheme.background.luminance() < .5f
 }

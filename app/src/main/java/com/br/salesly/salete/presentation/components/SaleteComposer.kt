@@ -62,9 +62,9 @@ internal fun SaleteComposer(draft: String, recordingSeconds: Int?, sending: Bool
                 }
             }
         }
-        Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            shape = CircleShape, color = SaletePalette.card().copy(alpha = .84f),
-            border = BorderStroke(1.dp, SaletePalette.border().copy(alpha = .8f)), shadowElevation = 5.dp) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            shape = CircleShape, color = SaletePalette.card(),
+            border = BorderStroke(1.dp, SaletePalette.border().copy(alpha = .8f)), shadowElevation = 2.dp) {
         Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (recordingSeconds == null) IconButton(onClick = onAttach,

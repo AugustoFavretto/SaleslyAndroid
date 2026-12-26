@@ -149,6 +149,9 @@ internal class TaskRepository(
 
     internal fun authenticatedJson(method: String, path: String, body: JSONObject? = null): JSONObject = call(method, path, body)
 
+    internal fun whatsAppStatus(): String =
+        call("GET", "/integrations/whatsapp/status").getJSONObject("data").getString("status")
+
     internal fun authenticatedMultipart(path: String, fields: Map<String, String>, files: List<MultipartFile>): JSONObject {
         val original = session.read()
         val token = original?.second?.optString("accessToken")?.takeIf(String::isNotBlank)

@@ -3,9 +3,9 @@ package com.br.salesly.salete.presentation.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -94,17 +94,19 @@ internal fun SaleteMessageBubble(message: SaleteMessage, actionLabel: String?, u
                 }
                 val quickReplies = saleteQuickReplies(reply)
                 if (message.id !in usedQuickReplies && quickReplies.isNotEmpty()) {
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(end = 8.dp)) {
-                        items(quickReplies.size) { index ->
-                            val answer = quickReplies[index]
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        quickReplies.forEach { answer ->
                             OutlinedButton(onClick = { onQuickReply(message.id, answer) }, enabled = canSend,
                                 shape = RoundedCornerShape(24.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = SaletePalette.card(), contentColor = Color(0xFF176B3E)),
+                                    containerColor = SaletePalette.card(), contentColor = SaletePalette.quickReplyInk()),
                                 border = BorderStroke(1.dp, SaletePalette.green.copy(alpha = .25f)),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text(answer, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                Text(answer, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
