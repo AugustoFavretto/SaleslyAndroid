@@ -58,3 +58,6 @@ Links da Play Console em `https://salesly.com.br/.well-known/assetlinks.json`.
 O domínio precisa responder diretamente com `200` e `Content-Type: application/json`.
 O arquivo deve listar `com.br.salesly` e o SHA-256 do certificado que assina o
 app instalado pelo usuário.
+## Autorização Instagram e Messenger
+
+O frontend pode abrir OAuth em um clique pela bridge `saleslyOAuth`, restrita ao frame principal de `https://salesly.com.br` e à tela do provedor correspondente. A autorização abre em uma Custom Tab fixada a um navegador; falhas são informadas ao frontend. Ao voltar ao aplicativo, o evento `returned` solicita nova consulta autenticada do fluxo. Voltar não comprova consentimento e não é tratado como cancelamento. Ainda não há retorno automático dos callbacks Meta por App Links; concluir no navegador e voltar ao app mantém a seleção da conta na WebView original. O protocolo e os critérios de validação estão em `Salesly front/docs/integrations/meta-mobile-oauth.md`.

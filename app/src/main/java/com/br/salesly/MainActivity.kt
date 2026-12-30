@@ -31,6 +31,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -76,6 +78,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var error: View
     private var mainFrameFailed = false
     private var activePopup: WebView? = null
+    private var pendingOAuth: NativeMetaOAuthRequest? = null
+    private var oauthWasBackgrounded = false
     private lateinit var nativeFlow: ComposeView
     private lateinit var webNavigation: ComposeView
     private lateinit var resumeSignup: Button
@@ -332,6 +336,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun configureWebView() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "saleslyOAuth", setOf("https://salesly.com.br")) {
+                    _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame || sourceOrigin.toString() != "https://salesly.com.br") return@addWebMessageListener
+                val body = runCatching { JSONObject(message.data ?: "") }.getOrNull() ?: return@addWebMessageListener
+                val id = NativeMetaOAuthRequest.requestId(body) ?: return@addWebMessageListener
+                runOnUiThread {
+                    if (body.optString("action") == "cancel") {
+                        if (pendingOAuth?.requestId == id) {
+                            pendingOAuth = null
+                            oauthWasBackgrounded = false
+                        }
+                    } else {
+                        val request = NativeMetaOAuthRequest.parse(body, webView.url)
+                        if (request == null) publishOAuthResult(id, "failed")
+                        else openMetaAuthorization(request)
+                    }
+                }
+            }
+        }
         WebHttpLogging.install(webView)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "saleslyTasks", setOf("https://salesly.com.br")) {
@@ -924,6 +948,59 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun onPause() {
+        if (pendingOAuth != null) oauthWasBackgrounded = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val request = pendingOAuth ?: return
+        if (!oauthWasBackgrounded) return
+        pendingOAuth = null
+        oauthWasBackgrounded = false
+        // Resuming is neither consent nor cancellation. The authenticated API remains authoritative.
+        if (request.matchesDocument(webView.url)) publishOAuthResult(request.requestId, "returned")
+    }
+
+    private fun publishOAuthResult(requestId: String, status: String) {
+        val detail = JSONObject().put("requestId", requestId).put("status", status)
+        webView.evaluateJavascript(
+            "if(location.origin==='https://salesly.com.br'){window.dispatchEvent(new CustomEvent('salesly:native-oauth-result',{detail:$detail}));}",
+            null
+        )
+    }
+
+    private fun openMetaAuthorization(request: NativeMetaOAuthRequest) {
+        if (pendingOAuth != null) {
+            publishOAuthResult(request.requestId, "failed")
+            return
+        }
+        // Pin OAuth to a browser so Instagram/Facebook app links cannot swallow the authorization URL.
+        val browserPackage = CustomTabsClient.getPackageName(this, null)
+            ?: packageManager.resolveActivity(
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER), 0
+            )?.activityInfo?.packageName?.takeUnless { it == "android" || it == packageName }
+        if (browserPackage == null) {
+            publishOAuthResult(request.requestId, "failed")
+            return
+        }
+        val browser = CustomTabsIntent.Builder().setShowTitle(true).build()
+        browser.intent.setPackage(browserPackage)
+        pendingOAuth = request
+        oauthWasBackgrounded = false
+        try {
+            browser.launchUrl(this, Uri.parse(request.authorizationUrl))
+            publishOAuthResult(request.requestId, "opened")
+        } catch (_: ActivityNotFoundException) {
+            pendingOAuth = null
+            publishOAuthResult(request.requestId, "failed")
+        } catch (_: SecurityException) {
+            pendingOAuth = null
+            publishOAuthResult(request.requestId, "failed")
+        }
+    }
+
     private fun handlePopupUrl(uri: Uri) {
         if (uri.toString() == "about:blank") return
         val popup = activePopup ?: return
@@ -1373,6 +1450,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingOAuth = null
         whatsAppStatusCheck?.cancel()
         whatsAppDialog?.dismiss()
         draft.password = ""
