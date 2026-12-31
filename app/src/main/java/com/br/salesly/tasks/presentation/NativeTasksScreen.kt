@@ -45,7 +45,8 @@ internal fun NativeTasksScreen(
     consultantId: String,
     onWeb: (String) -> Unit,
     onExternal: (String) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    darkTheme: Boolean = false
 ) {
     val state by viewModel.state.collectAsState()
     val navController = rememberNavController()
@@ -69,7 +70,7 @@ internal fun NativeTasksScreen(
             launchSingleTop = true
         }
     }
-    SaleslyTasksTheme {
+    SaleslyTasksTheme(darkTheme) {
       Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,

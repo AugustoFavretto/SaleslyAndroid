@@ -39,8 +39,8 @@ internal fun TasksWeekStrip(selectedDate: LocalDate?, onSelect: (LocalDate) -> U
                     },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
             ) {
-                Text(days[day.dayOfWeek.value % 7], color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
-                Text(day.dayOfMonth.toString(), color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+                Text(days[day.dayOfWeek.value % 7], color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
+                Text(day.dayOfMonth.toString(), color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
             }
         }
     }

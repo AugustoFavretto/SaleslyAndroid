@@ -9,10 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -26,14 +26,14 @@ internal fun FollowUpBadge(task: TaskItem, modifier: Modifier = Modifier) {
     val step = task.followUpStepNumber
     Surface(modifier = modifier.semantics {
         contentDescription = if (step == null) "Follow-up" else "Follow-up, etapa $step"
-    }, shape = RoundedCornerShape(7.dp), color = Color(0xFFE3F5EA)) {
+    }, shape = RoundedCornerShape(7.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.padding(start = 8.dp, end = if (step == null) 8.dp else 3.dp, top = 3.dp, bottom = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("FOLLOW-UP", color = Color(0xFF087348), fontSize = 10.sp,
+            Text("FOLLOW-UP", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 10.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp, maxLines = 1)
-            if (step != null) Surface(shape = CircleShape, color = Color(0xFF087348)) {
+            if (step != null) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    Text(step.toString(), color = Color.White, fontSize = 10.sp,
+                    Text(step.toString(), color = MaterialTheme.colorScheme.onPrimary, fontSize = 10.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }

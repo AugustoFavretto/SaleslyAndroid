@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,9 +26,9 @@ import com.br.salesly.tasks.domain.TaskCustomerGroup
 @Composable
 internal fun TaskCustomerHeader(group: TaskCustomerGroup, onCustomer: (String) -> Unit) {
     Surface(
-        color = Color(0xFFE8F6EE),
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        border = BorderStroke(1.dp, Color(0xFFC8E5D6))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 66.dp)

@@ -6,7 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -23,7 +25,11 @@ import java.time.Instant
 class TaskLayoutPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val darkTheme = intent.getBooleanExtra("dark_theme", false)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkTheme },
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkTheme }
+        )
         val today = Instant.now().toString()
         val yesterday = Instant.now().minusSeconds(172800).toString()
         fun task(id: String, reason: String, customer: String, due: String) = TaskItem(
@@ -35,8 +41,9 @@ class TaskLayoutPreviewActivity : ComponentActivity() {
         val overdue = listOf(task("3", "Enviar orçamento", "Carlos Oliveira", yesterday))
         setContent {
             var moreOpen by remember { mutableStateOf(false) }
-            SaleslyTasksTheme {
-                Scaffold(bottomBar = { TasksBottomBar({}, {}, {}, { moreOpen = true }) },
+            SaleslyTasksTheme(darkTheme = darkTheme) {
+                Scaffold(modifier = Modifier.background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.systemBars),
+                    bottomBar = { TasksBottomBar({}, {}, {}, { moreOpen = true }) },
                     floatingActionButton = { FloatingActionButton(onClick = {}, shape = CircleShape, containerColor = SaleslyGreen) { Text("+") } }) { padding ->
                     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item { TasksBrandHeader("Augusto Favretto") }

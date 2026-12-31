@@ -21,6 +21,8 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.Toast
+import android.widget.TextView
+import com.br.salesly.appearance.NativeAppearance
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -85,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resumeSignup: Button
     private lateinit var draft: SignupDraft
     private val flowPrefs by lazy { getSharedPreferences("native_flow", MODE_PRIVATE) }
+    private var nativeDarkTheme by mutableStateOf(false)
     private var nativeScreen by mutableStateOf("loading")
     private var entryResolved = false
     private var pendingSession: TrialSession? = null
@@ -162,6 +165,7 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.web_view)
         loading = findViewById(R.id.loading)
         error = findViewById(R.id.network_error)
+        nativeDarkTheme = flowPrefs.getString("appearance", "light") == "dark"
         nativeFlow = findViewById(R.id.native_flow)
         webNavigation = findViewById(R.id.web_navigation)
         resumeSignup = findViewById(R.id.resume_signup)
@@ -232,7 +236,8 @@ class MainActivity : AppCompatActivity() {
                         webView.loadUrl("https://salesly.com.br$path")
                     },
                     onExternal = { url -> routeNavigation(Uri.parse(url)) },
-                    onLogout = ::logoutFromNativeTasks)
+                    onLogout = ::logoutFromNativeTasks,
+                    darkTheme = nativeDarkTheme)
                 }
             }
         }
@@ -254,7 +259,8 @@ class MainActivity : AppCompatActivity() {
                     if (path == "/app/tasks") openNativeTask(NativeTaskRequest(UUID.randomUUID().toString(), null))
                     else webView.loadUrl("https://salesly.com.br$path")
                 },
-                onLogout = { webMoreOpen = false; logoutFromNativeTasks() }
+                onLogout = { webMoreOpen = false; logoutFromNativeTasks() },
+                darkTheme = nativeDarkTheme
             )
         }
         webNavigation.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateWebViewBottomMargin() }
@@ -358,6 +364,21 @@ class MainActivity : AppCompatActivity() {
         }
         WebHttpLogging.install(webView)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "saleslyAppearance", setOf("https://salesly.com.br")) {
+                    _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame || sourceOrigin.toString() != "https://salesly.com.br") return@addWebMessageListener
+                val theme = NativeAppearance.parse(message.data ?: return@addWebMessageListener) ?: return@addWebMessageListener
+                runOnUiThread {
+                    nativeDarkTheme = theme == "dark"
+                    flowPrefs.edit().putString("appearance", theme).apply()
+                    updateNativeVisibility()
+                }
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(webView, NativeAppearance.observerScript, setOf("https://salesly.com.br"))
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "saleslyTasks", setOf("https://salesly.com.br")) {
                     _, message, sourceOrigin, isMainFrame, _ ->
                 if (!isMainFrame || sourceOrigin.toString() != "https://salesly.com.br") return@addWebMessageListener
@@ -414,6 +435,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                updateSystemAppearance(url)
                 pushPageReady = false
                 mainFrameFailed = false
                 loading.visibility = if (nativeScreen == "web" || nativeScreen == "loading") View.VISIBLE else View.GONE
@@ -424,6 +446,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                updateSystemAppearance(url)
                 if (pushWebPath != Uri.parse(url).path) pushWebPath = null
                 if (nativeScreen == "web" && isInternal(Uri.parse(url)) && Uri.parse(url).path == "/cadastro") startNativeSignup()
                 checkWebIdentity(url)
@@ -441,6 +464,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 if (!mainFrameFailed) showContent()
                 if (!isInternal(Uri.parse(url))) return
+                view.evaluateJavascript(NativeAppearance.observerScript, null)
                 checkWebIdentity(url)
                 if (Uri.parse(url).path == "/mobile" || isPanelPath(Uri.parse(url).path))
                     importWebSession()
@@ -1347,14 +1371,31 @@ class MainActivity : AppCompatActivity() {
         updateNativeVisibility()
     }
 
-    private fun updateNativeVisibility() {
-        val dark = nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "connections"
+    private fun updateSystemAppearance(url: String? = webView.url) {
+        val onboarding = nativeScreen in setOf("onboarding", "signup", "connections")
+        val dark = onboarding || (nativeDarkTheme && (nativeScreen == "tasks" ||
+            url?.let { isInternal(Uri.parse(it)) && isPanelPath(Uri.parse(it).path) } == true))
+        val background = if (dark) android.graphics.Color.rgb(16, 26, 34) else android.graphics.Color.WHITE
+        findViewById<View>(R.id.root).setBackgroundColor(background)
+        webView.setBackgroundColor(background)
+        error.setBackgroundColor(background)
+        (error as? android.view.ViewGroup)?.let { group ->
+            for (index in 0 until group.childCount) {
+                val child = group.getChildAt(index)
+                if (child is TextView && child !is Button) child.setTextColor(
+                    if (dark) android.graphics.Color.rgb(234, 243, 239) else android.graphics.Color.rgb(17, 33, 43))
+            }
+        }
         window.statusBarColor = if (dark) android.graphics.Color.rgb(16, 26, 34) else android.graphics.Color.WHITE
-        window.navigationBarColor = if (dark) android.graphics.Color.rgb(10, 13, 26) else android.graphics.Color.WHITE
+        window.navigationBarColor = if (onboarding) android.graphics.Color.rgb(10, 13, 26) else background
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
+    }
+
+    private fun updateNativeVisibility() {
+        updateSystemAppearance()
         nativeFlow.visibility = if (nativeScreen == "web") View.GONE else View.VISIBLE
         resumeSignup.visibility = if (nativeScreen == "web" && flowPrefs.getBoolean("signup_pending", false)) View.VISIBLE else View.GONE
         if (nativeScreen == "onboarding" || nativeScreen == "signup" || nativeScreen == "connections" || nativeScreen == "tasks") {

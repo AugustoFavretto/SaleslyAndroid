@@ -5,7 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -15,13 +14,13 @@ internal fun TasksBottomBar(onTasks: () -> Unit, onScheduled: () -> Unit, onSale
             windowInsets = WindowInsets(0, 0, 0, 0)) {
             NavigationBarItem(selected == "tasks", onTasks, icon = { Icon(Icons.Outlined.CheckBox, null) }, label = { Text("Tarefas") },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = SaleslyGreen, selectedTextColor = SaleslyGreen,
-                    indicatorColor = Color(0xFFE0F4EA)))
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer))
             NavigationBarItem(selected == "scheduled", onScheduled, icon = { Icon(Icons.Outlined.CalendarMonth, null) }, label = { Text("Agendadas") },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = SaleslyGreen, selectedTextColor = SaleslyGreen,
-                    indicatorColor = Color(0xFFE0F4EA)))
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer))
             NavigationBarItem(selected == "salete", onSalete, icon = { Icon(Icons.Outlined.AutoAwesome, null) }, label = { Text("Salete") },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = SaleslyGreen, selectedTextColor = SaleslyGreen,
-                    indicatorColor = Color(0xFFE0F4EA)))
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer))
             NavigationBarItem(false, onMore, icon = { Icon(Icons.Outlined.MoreHoriz, null) }, label = { Text("Mais") })
         }
     }

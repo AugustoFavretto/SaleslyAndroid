@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,7 +31,7 @@ internal fun TaskDetailSummary(task: TaskItem, busy: Boolean, aiEnabled: Boolean
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.PersonOutline, null, Modifier.size(38.dp).background(Color(0xFFE4F4EC), CircleShape).padding(9.dp), tint = SaleslyGreen)
+            Icon(Icons.Outlined.PersonOutline, null, Modifier.size(38.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape).padding(9.dp), tint = SaleslyGreen)
             Column(Modifier.weight(1f)) {
                 Text(if (task.customerId == null) "Tarefa pessoal" else task.customerName,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -45,7 +44,7 @@ internal fun TaskDetailSummary(task: TaskItem, busy: Boolean, aiEnabled: Boolean
                 val canToggle = aiEnabled != null && listeningAvailable && !busy && !listeningBusy
                 TextButton(onClick = onToggleListening,
                     enabled = canToggle,
-                    modifier = Modifier.background(Color(0xFFE4F4EC), CircleShape).heightIn(min = 36.dp),
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape).heightIn(min = 36.dp),
                     contentPadding = PaddingValues(horizontal = 9.dp)) {
                     Icon(if (listening) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         contentDescription = null, modifier = Modifier.size(16.dp),

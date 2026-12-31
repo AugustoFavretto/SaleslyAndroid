@@ -32,7 +32,7 @@ internal fun TaskConversationCard(customerName: String, channel: TaskChannel, ch
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(customerName.firstOrNull()?.uppercase() ?: "C", modifier = Modifier.size(38.dp)
-                .background(Color(0xFFE4F4EC), CircleShape).wrapContentSize(), color = SaleslyGreen,
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape).wrapContentSize(), color = SaleslyGreen,
                 fontWeight = FontWeight.SemiBold)
             Column(Modifier.weight(1f)) {
                 Text(customerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

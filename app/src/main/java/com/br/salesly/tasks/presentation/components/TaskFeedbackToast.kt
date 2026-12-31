@@ -22,13 +22,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
 import com.br.salesly.tasks.presentation.TaskFeedback
 
 @Composable
 internal fun TaskFeedbackToast(feedback: TaskFeedback, modifier: Modifier = Modifier) {
     val tint = if (feedback.success) SaleslyGreen else MaterialTheme.colorScheme.error
-    val background = if (feedback.success) Color(0xFFEAF8F0) else Color(0xFFFFECEB)
+    val background = if (feedback.success) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
     Surface(modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(14.dp), color = background,
         border = BorderStroke(1.dp, tint),

@@ -15,7 +15,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -118,7 +117,7 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
             }
         }
         if (!keyboardVisible) {
-            FloatingActionButton(onClick = { vm.beginCreate(); onCreatingChanged(true) }, shape = CircleShape, containerColor = SaleslyGreen, contentColor = Color.White,
+            FloatingActionButton(onClick = { vm.beginCreate(); onCreatingChanged(true) }, shape = CircleShape, containerColor = SaleslyGreen, contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(56.dp)) {
                 Icon(Icons.Outlined.Add, contentDescription = "Criar tarefa", modifier = Modifier.size(32.dp))
             }

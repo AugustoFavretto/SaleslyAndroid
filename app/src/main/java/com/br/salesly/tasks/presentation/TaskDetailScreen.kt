@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +70,7 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onExternal
                         IconButton(onClick = vm::send,
                             enabled = !state.busy && state.draft.isNotBlank() && !task.channelWindowClosed,
                             modifier = Modifier.size(48.dp).background(SaleslyGreen, CircleShape)) {
-                            Icon(Icons.AutoMirrored.Outlined.Send, "Enviar mensagem", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Outlined.Send, "Enviar mensagem", tint = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                     TextButton(onClick = { scheduling = true }, enabled = state.draft.isNotBlank() && !task.channelWindowClosed,

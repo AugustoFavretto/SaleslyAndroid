@@ -9,7 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.br.salesly.tasks.domain.TaskCustomerGroup
 import com.br.salesly.tasks.domain.TaskItem
@@ -21,7 +20,7 @@ internal fun TaskGroupCard(group: TaskCustomerGroup, modifier: Modifier = Modifi
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, Color(0xFFC8E5D6))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column {
             group.tasks.forEachIndexed { index, task ->

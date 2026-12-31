@@ -2,6 +2,14 @@
 
 Aplicativo Android em Kotlin que abre `https://salesly.com.br/mobile` em uma WebView. O site decide se encaminha o usuário ao login ou à área autenticada. A WebView usa seu perfil persistente normal: o app não guarda credenciais nativamente e não limpa os dados ao fechar. Uma nova inicialização abre `/mobile`; mudanças de configuração restauram o histórico da WebView quando há estado salvo.
 
+## Tema das telas nativas
+
+Tarefas, detalhes, formulários, filtros, atividades, Salete e a navegação nativa da área logada acompanham `localStorage['salesly:theme']` da WebView, com `light` como padrão, independentemente do tema do Android. Onboarding, cadastro e conexões do onboarding mantêm seu visual próprio.
+
+O app injeta um observador da classe do documento e dos eventos de armazenamento. A bridge `saleslyAppearance` aceita somente mensagens do frame principal de `https://salesly.com.br`, no formato `{"version":1,"theme":"dark"}` ou `light`. O último valor é mantido nas preferências nativas até a WebView informar o valor atual. Não é necessário alterar ou publicar o React para essa sincronização.
+
+Validação: build debug e 48 testes unitários aprovados; `NativeAppearanceBridgeTest` passou em uma WebView real no emulador, cobrindo restauração, alternância, remoção da preferência e reinjeção sem duplicatas. A prévia `TaskLayoutPreviewActivity` aceita `--ez dark_theme true` para conferir o modo escuro. Antes de publicar, validar com conta de teste: alterar Aparência, abrir lista/detalhe/Salete e seus modais, fechar e reabrir o app, sair e entrar novamente, inclusive com tema do sistema oposto ao da web.
+
 ## Personalização
 
 - Nome: `app/src/main/res/values/strings.xml`, recurso `app_name`.

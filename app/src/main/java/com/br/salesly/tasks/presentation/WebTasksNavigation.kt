@@ -22,9 +22,10 @@ internal fun WebTasksNavigation(
     onMore: () -> Unit,
     onDismissMore: () -> Unit,
     onNavigate: (String) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    darkTheme: Boolean = false
 ) {
-    SaleslyTasksTheme {
+    SaleslyTasksTheme(darkTheme) {
         if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
             TasksBottomBar(
                 selected = when {
