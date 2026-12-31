@@ -1,0 +1,8 @@
+<!-- Vector paths from the React task list (docs/design/icones/messenger.svg). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp" android:viewportWidth="160" android:viewportHeight="160">
+    <group android:translateX="-16" android:translateY="-16">
+        <path android:fillColor="@android:color/transparent" android:strokeColor="#006FE6" android:strokeWidth="13" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M148.326 43.674c-28.899-28.899-75.753-28.899-104.652 0-25.014 25.014-28.377 63.481-10.087 92.112l-4.336 22.272c-.542 2.784 1.907 5.233 4.691 4.691l22.272-4.336c28.631 18.29 67.098 14.927 92.112-10.087 28.899-28.899 28.899-75.753 0-104.652Z"/>
+<path android:fillColor="@android:color/transparent" android:strokeColor="#006FE6" android:strokeWidth="13" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="m131.355 83.272-24.041 24.042-21.92-21.92-24.042 24.041"/>
+    </group>
+</vector>

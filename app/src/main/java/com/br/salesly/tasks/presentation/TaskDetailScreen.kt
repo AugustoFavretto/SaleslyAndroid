@@ -1,6 +1,5 @@
 package com.br.salesly.tasks.presentation
 
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -27,13 +26,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onExternal: (String) -> Unit) {
     val task = state.selected ?: return
-    val channel = when (task.channel) { "instagram" -> "Instagram"; "messenger" -> "Messenger"; else -> "WhatsApp" }
-    val channelLink = when (task.channel) {
-        "instagram" -> task.customerUsername?.trim()?.removePrefix("@")?.takeIf(String::isNotBlank)
-            ?.let { "https://ig.me/m/${Uri.encode(it)}" } ?: "https://www.instagram.com/direct/inbox/"
-        "messenger" -> "https://business.facebook.com/latest/inbox"
-        else -> task.whatsAppUrl
-    }
+    val channel = task.communicationChannel.label
     val windowNotice = if (task.channelWindowClosed) "A janela de resposta do $channel terminou. Abra o canal para continuar a conversa."
         else task.channelWindowEnd?.let { "Janela de resposta até " +
             it.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM 'às' HH:mm")) }
@@ -61,7 +54,7 @@ internal fun TaskDetailContent(state: TasksState, vm: TasksViewModel, onExternal
                     else if (state.conversationLoading) "Verificando acesso à conversa…" else null,
                 onEnd = { outcome -> followUpConfirm = outcome },
                 onRemove = { followUpConfirm = "remove" })
-            TaskConversationCard(task.customerName, channel, channelLink, state.messages,
+            TaskConversationCard(task.customerName, task.communicationChannel, task.channelUrl, state.messages,
                 state.conversationLoading, state.conversationError, state.privateConversation,
                 windowNotice, onExternal) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -17,9 +17,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.br.salesly.tasks.domain.TaskChannel
 
 @Composable
-internal fun TaskConversationCard(customerName: String, channel: String, channelLink: String?,
+internal fun TaskConversationCard(customerName: String, channel: TaskChannel, channelLink: String?,
                                   messages: List<Pair<String, String>>, loading: Boolean,
                                   error: String?, privateConversation: Boolean,
                                   windowNotice: String?, onExternal: (String) -> Unit,
@@ -35,13 +36,16 @@ internal fun TaskConversationCard(customerName: String, channel: String, channel
                 fontWeight = FontWeight.SemiBold)
             Column(Modifier.weight(1f)) {
                 Text(customerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(channel, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TaskChannelIcon(channel, Modifier.size(14.dp))
+                    Text(channel.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
             }
             if (channelLink != null) IconButton(onClick = { onExternal(channelLink) }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Abrir $channel", tint = SaleslyGreen)
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Abrir ${channel.label}", tint = SaleslyGreen)
             }
         }
-        TaskChatWallpaper(dark, patterned = channel == "WhatsApp") {
+        TaskChatWallpaper(dark, patterned = channel == TaskChannel.WHATSAPP) {
           Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
               verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(28.dp), strokeWidth = 2.dp)

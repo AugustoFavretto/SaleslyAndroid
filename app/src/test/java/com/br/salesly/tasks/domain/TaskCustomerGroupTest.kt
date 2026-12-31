@@ -18,12 +18,16 @@ class TaskCustomerGroupTest {
         assertEquals("Tarefas pessoais", groups[1].name)
     }
 
-    @Test fun createsWhatsAppLinkOnlyForWhatsAppTasksWithPhone() {
+    @Test fun createsChannelLinksForCustomerTasks() {
         val base = task("a", "client-1", "Ana")
         assertEquals("https://wa.me/5565999990000",
-            base.copy(channel = "whatsapp", customerPhone = "+55 (65) 99999-0000").whatsAppUrl)
-        assertNull(base.copy(channel = "instagram", customerPhone = "+55 (65) 99999-0000").whatsAppUrl)
-        assertNull(base.copy(channel = "whatsapp", customerPhone = null).whatsAppUrl)
+            base.copy(channel = "whatsapp", customerPhone = "+55 (65) 99999-0000").channelUrl)
+        assertEquals("https://www.instagram.com/direct/inbox/",
+            base.copy(channel = "instagram", customerPhone = null).channelUrl)
+        assertEquals("https://business.facebook.com/latest/inbox",
+            base.copy(channel = "messenger", customerPhone = null).channelUrl)
+        assertNull(base.copy(channel = "whatsapp", customerPhone = null).channelUrl)
+        assertNull(base.copy(customerId = null, channel = "instagram").channelUrl)
     }
 
     @Test fun teamGroupsSeparateConsultantsWithTheSameCustomer() {

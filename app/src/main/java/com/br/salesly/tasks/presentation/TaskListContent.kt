@@ -88,7 +88,7 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
                             TaskCustomerHeader(group) { id -> onWeb("/app/customers/$id") }
                         }
                         item(key = "group-${group.tasks.first().consultantId}-${group.id}") {
-                            TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onWhatsApp = onExternal,
+                            TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onChannel = onExternal,
                                 onToggle = requestToggle, onTask = openTask)
                         }
                     }
@@ -107,7 +107,7 @@ internal fun TaskListContent(state: TasksState, vm: TasksViewModel, userName: St
                                 TaskCustomerHeader(group) { id -> onWeb("/app/customers/$id") }
                             }
                             item(key = "overdue-group-${group.tasks.first().consultantId}-${group.id}") {
-                                TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onWhatsApp = onExternal,
+                                TaskGroupCard(group, modifier = Modifier.padding(bottom = 12.dp), onChannel = onExternal,
                                     onToggle = requestToggle, onTask = openTask)
                             }
                         }

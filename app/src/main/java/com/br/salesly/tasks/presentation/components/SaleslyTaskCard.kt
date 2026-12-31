@@ -1,7 +1,6 @@
 package com.br.salesly.tasks.presentation.components
 
 import com.br.salesly.tasks.domain.TaskItem
-import com.br.salesly.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,14 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.painterResource
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun SaleslyTaskCard(task: TaskItem, grouped: Boolean = false,
-    onWhatsApp: (String) -> Unit = {}, onToggle: () -> Unit, onOpen: () -> Unit) {
+    onChannel: (String) -> Unit = {}, onToggle: () -> Unit, onOpen: () -> Unit) {
     val date = runCatching { java.time.Instant.parse(task.dueAt).atZone(ZoneId.systemDefault()) }.getOrNull()
     val dueText = when {
         task.hasDueDate == null -> "Data não informada"
@@ -59,11 +57,10 @@ internal fun SaleslyTaskCard(task: TaskItem, grouped: Boolean = false,
                     FollowUpBadge(task)
                 }
             }
-            task.whatsAppUrl?.let { url ->
-                IconButton(onClick = { onWhatsApp(url) }, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_whatsapp),
-                        contentDescription = "Abrir WhatsApp de ${task.customerName}",
-                        tint = SaleslyGreen, modifier = Modifier.size(26.dp))
+            task.channelUrl?.let { url ->
+                IconButton(onClick = { onChannel(url) }, modifier = Modifier.size(48.dp)) {
+                    TaskChannelIcon(task.communicationChannel, modifier = Modifier.size(26.dp),
+                        contentDescription = "Abrir ${task.communicationChannel.label} de ${task.customerName}")
                 }
             }
         }

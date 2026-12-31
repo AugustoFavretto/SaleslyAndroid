@@ -22,11 +22,11 @@ internal data class TaskItem(
     val overdue get() = hasDueDate == true && status in setOf("pending", "notified") && runCatching {
         Instant.parse(dueAt).atZone(ZoneId.systemDefault()).toLocalDate().isBefore(LocalDate.now())
     }.getOrDefault(false)
-    val channelWindowEnd: Instant? get() = if (channel == "instagram" || channel == "messenger")
+    val communicationChannel get() = TaskChannel.from(channel)
+    val channelUrl: String? get() = if (customerId != null)
+        communicationChannel.url(customerPhone, customerUsername) else null
+    val channelWindowEnd: Instant? get() = if (communicationChannel != TaskChannel.WHATSAPP)
         lastCustomerMsgAt?.let { runCatching { Instant.parse(it).plusSeconds(86400) }.getOrNull() }
     else null
     val channelWindowClosed get() = channelWindowEnd?.isBefore(Instant.now()) == true
-    val whatsAppUrl: String? get() = if (channel == "whatsapp")
-        customerPhone?.filter(Char::isDigit)?.takeIf(String::isNotBlank)?.let { "https://wa.me/$it" }
-    else null
 }

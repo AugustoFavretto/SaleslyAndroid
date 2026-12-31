@@ -16,7 +16,7 @@ import com.br.salesly.tasks.domain.TaskItem
 
 @Composable
 internal fun TaskGroupCard(group: TaskCustomerGroup, modifier: Modifier = Modifier,
-    onWhatsApp: (String) -> Unit = {}, onToggle: (TaskItem) -> Unit, onTask: (String) -> Unit) {
+    onChannel: (String) -> Unit = {}, onToggle: (TaskItem) -> Unit, onTask: (String) -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
@@ -26,7 +26,7 @@ internal fun TaskGroupCard(group: TaskCustomerGroup, modifier: Modifier = Modifi
         Column {
             group.tasks.forEachIndexed { index, task ->
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                SaleslyTaskCard(task, grouped = true, onWhatsApp = onWhatsApp,
+                SaleslyTaskCard(task, grouped = true, onChannel = onChannel,
                     onToggle = { onToggle(task) }) { onTask(task.id) }
             }
         }
